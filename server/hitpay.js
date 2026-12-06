@@ -1,7 +1,8 @@
 // HitPay (https://api.hit-pay.com/v1). Card checkout only, SGD.
-// The API key + salt live in the server store (never in Supabase, never in
-// the client). The salt is not sent to the API — it is for webhook
-// signature verification — but both must be present for hitpayConnected.
+// The API key + salt come from Render env vars HITPAY_API_KEY / HITPAY_SALT
+// first, falling back to the server store (never in Supabase, never in the
+// client). The salt is not sent to the API — it is for webhook signature
+// verification — but both must be present for hitpayConnected.
 const HITPAY_BASE = 'https://api.hit-pay.com/v1';
 
 function headers(apiKey) {

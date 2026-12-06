@@ -5,9 +5,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const { ACTIONS } = require('./actions');
+const { ACTIONS, _test } = require('./actions');
 const sb = require('./supabase');
-const store = require('./store');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -57,6 +56,7 @@ app.listen(PORT, async () => {
       console.log(`[server] Supabase key saved (hint ...${sb.keyHint(key)}), probe failed: ${e.message}`);
     }
   }
-  if (store.get('hitpay_api_key')) console.log('[server] HitPay credentials saved.');
+  const hp = _test.hitpayCredentials();
+  if (hp.apiKey) console.log(`[server] HitPay credentials present (from ${hp.source}).`);
   if (!process.env.LLM_API_KEY) console.log('[server] no LLM_API_KEY set — Message Admin AI auto-reply is off; chats will be flagged for the admin.');
 });

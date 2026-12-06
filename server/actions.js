@@ -236,8 +236,32 @@ async function insertOrderAndRank(row) {
   return { order: created, rank };
 }
 
+// HitPay credentials — EFFECTIVE pair, env vars first, store as fallback.
+// Render env vars HITPAY_API_KEY / HITPAY_SALT win over the in-app store
+// values (server/data/store.json lives on the server disk and is wiped on
+// every redeploy, so a key saved only in the store does not survive an
+// update). If either env var is set, the env pair is authoritative and
+// must be complete — a half-set env pair does NOT fall back to the store.
+// With both env vars absent, the store pair is used (both halves must be
+// present). Whitespace is trimmed. Never returns the salt to callers that
+// only need the key; the full pair is server-side only.
+function hitpayCredentials() {
+  const envKey = (process.env.HITPAY_API_KEY || '').trim();
+  const envSalt = (process.env.HITPAY_SALT || '').trim();
+  if (envKey || envSalt) {
+    return envKey && envSalt
+      ? { apiKey: envKey, salt: envSalt, source: 'env' }
+      : { apiKey: '', salt: '', source: 'none' };
+  }
+  const storeKey = String(store.get('hitpay_api_key') || '').trim();
+  const storeSalt = String(store.get('hitpay_salt') || '').trim();
+  if (storeKey && storeSalt) return { apiKey: storeKey, salt: storeSalt, source: 'store' };
+  return { apiKey: '', salt: '', source: 'none' };
+}
+
 function hitpayConnected() {
-  return Boolean(store.get('hitpay_api_key') && store.get('hitpay_salt'));
+  const c = hitpayCredentials();
+  return Boolean(c.apiKey && c.salt);
 }
 
 // ============================ Auth / account ============================
@@ -466,18 +490,19 @@ async function saveHitPayCredentials(body) {
 }
 
 async function getHitPaySettings() {
-  const key = store.get('hitpay_api_key') || '';
+  const creds = hitpayCredentials();
   return {
     hitpayConfigured: hitpayConnected(),
     hitpayConnected: hitpayConnected(),
-    keyHint: key ? key.slice(-4) : '',
-    saltSet: Boolean(store.get('hitpay_salt')),
+    keyHint: creds.apiKey ? creds.apiKey.slice(-4) : '',
+    saltSet: Boolean(creds.salt),
   };
 }
 
 async function removeHitPayCredentials() {
   store.save({ hitpay_api_key: '', hitpay_salt: '' });
-  return { hitpayConnected: false };
+  // Env vars, if set, still connect HitPay — report the effective state.
+  return { hitpayConnected: hitpayConnected() };
 }
 
 async function startHitPayPayment(body) {
@@ -498,7 +523,7 @@ async function startHitPayPayment(body) {
   const reference = hitpay.newReference();
   let req;
   try {
-    req = await hitpay.createPaymentRequest(store.get('hitpay_api_key'), {
+    req = await hitpay.createPaymentRequest(hitpayCredentials().apiKey, {
       amountCents: quote.totalCents,
       reference,
       redirectUrl: body.redirectUrl,
@@ -543,7 +568,7 @@ async function completeHitPayPayment(body) {
   if (pending.customerId !== customer.id) err('That payment belongs to a different account.', 401);
   let req;
   try {
-    req = await hitpay.getPaymentRequest(store.get('hitpay_api_key'), requestId);
+    req = await hitpay.getPaymentRequest(hitpayCredentials().apiKey, requestId);
   } catch (e) {
     err(`HitPay could not be reached to confirm the payment (${e.message}). Please try again.`);
   }
@@ -1332,5 +1357,6 @@ const ACTIONS = {
 module.exports = { ACTIONS };
 
 // Test-only exports (pure helpers, no I/O): freshness + vehicle labels,
-// ride helpers (table-missing detection, ride numbers).
-module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, isMissingTableError, rideNumber, RIDE_SETUP_MESSAGE };
+// ride helpers (table-missing detection, ride numbers), HitPay credential
+// precedence (env vars over the store).
+module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, isMissingTableError, rideNumber, RIDE_SETUP_MESSAGE, hitpayCredentials, hitpayConnected };

@@ -217,7 +217,7 @@ export default function App() {
   if (!booted) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-gray-100">
-        <div className="text-gray-500 text-sm">Loading SG Delivery…</div>
+        <div className="text-gray-500 text-sm">Loading GO RIDE & DELIVERY…</div>
       </div>
     )
   }

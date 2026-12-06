@@ -39,7 +39,7 @@ const secondaryBtn =
 
 // ---------------------------------------------------------------------------
 // Sign-in presentation: vertical gradient (deep navy #071426 at the top
-// flowing into sky blue #87cefa at the bottom), a brand header ("SG DELIVERY"
+// flowing into sky blue #87cefa at the bottom), a brand header ("GO RIDE & DELIVERY"
 // in gold with a thin orange band above it), and the form wrapped in a white
 // rounded card with a soft shadow. Fixed full-height panel while signed out
 // — the page itself cannot scroll, bounce or slide; only the form area
@@ -60,7 +60,7 @@ function AuthShell({ children }) {
           className="text-2xl font-extrabold tracking-wide"
           style={{ color: '#e6b93d' }}
         >
-          SG DELIVERY
+          GO RIDE & DELIVERY
         </div>
         <div className="text-sm text-white mt-1">Ride + Delivery in one app</div>
       </div>
@@ -109,7 +109,7 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
     <AuthShell>
       <div className="flex-1 flex flex-col justify-center">
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Log in</h1>
-        <p className="text-sm text-gray-700 mb-6">Welcome back to SG Delivery.</p>
+        <p className="text-sm text-gray-700 mb-6">Welcome back to GO RIDE & DELIVERY.</p>
         <form onSubmit={submit} className="space-y-4">
           <NoticeBox notice={notice} />
           <ErrorBox error={error} />
@@ -372,7 +372,7 @@ export function SetupScreen({ settings, onSaved, onGoLogin }) {
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col items-center px-5 py-8">
       <div className="w-full max-w-md space-y-5">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Set up SG Delivery</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Set up GO RIDE & DELIVERY</h1>
           <p className="text-sm text-gray-600 mt-1">
             Before you can sign in, connect this app to its Supabase database. Paste the
             Supabase <strong>Publishable</strong> key for the paylater-sg project. The key is

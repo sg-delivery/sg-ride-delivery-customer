@@ -20,6 +20,7 @@ import Orders from './Orders'
 import RideBooking from './RideBooking'
 import Rides from './Rides'
 import ServiceSwitch from './ServiceSwitch'
+import GuestHome from './GuestHome'
 import AdminChat from './AdminChat'
 import Feedback from './Feedback'
 import {
@@ -34,7 +35,7 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|booking|orders|rides|account|adminChat|feedback
+  const [view, setView] = useState('guest') // setup|settings|guest|login|signup|forgot|booking|orders|rides|account|adminChat|feedback
   const [service, setService] = useState('delivery') // ride|delivery — merged app home switch (Grab-style)
   const [customer, setCustomer] = useState(() => getStoredCustomer())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
@@ -60,7 +61,8 @@ export default function App() {
         } else if (getToken()) {
           setView('booking')
         } else {
-          setView('login')
+          // Signed out: Grab-style guest home first; Log In / Sign Up from there.
+          setView('guest')
         }
         setBooted(true)
       })
@@ -142,7 +144,7 @@ export default function App() {
     clearSession()
     setCustomer(null)
     setSignedIn(false)
-    setView('login')
+    setView('guest')
     setNotice('You have signed out.')
   }
 
@@ -151,7 +153,7 @@ export default function App() {
     clearSession()
     setCustomer(null)
     setSignedIn(false)
-    setView('login')
+    setView('guest')
     setNotice('Your account has been deleted.')
   }
 
@@ -270,6 +272,15 @@ export default function App() {
     }
     if (view === 'forgot') {
       return <ForgotScreen onReset={handleReset} onGoLogin={() => setView('login')} />
+    }
+    if (view === 'guest') {
+      return (
+        <GuestHome
+          onGoSignup={() => setView('signup')}
+          onGoLogin={() => setView('login')}
+          notice={notice}
+        />
+      )
     }
     return (
       <LoginScreen

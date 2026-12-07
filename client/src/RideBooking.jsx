@@ -8,7 +8,7 @@ import {
   getToken,
 } from './api'
 import { fmtCents } from './utils'
-import { RIDE_PLACES, RIDE_TIERS } from './ride'
+import { RIDE_TIERS } from './ride'
 
 // GoRideSG ride booking — the ride half of the merged customer app.
 // Same address search as delivery (OneMap via the server + Photon direct
@@ -127,12 +127,6 @@ export default function RideBooking({ customer, onRideRequested }) {
   const swap = () => {
     setPickup(dropoff)
     setDropoff(pickup)
-  }
-
-  const applyPlace = (place, which) => {
-    const addr = { address: place.address, lat: place.lat, lng: place.lng, level: '', unit: '' }
-    if (which === 'pickup') setPickup(addr)
-    else setDropoff(addr)
   }
 
   const resetForm = () => {
@@ -263,7 +257,6 @@ export default function RideBooking({ customer, onRideRequested }) {
                 onChange={setPickup}
                 placeholder="Where to pick you up"
               />
-              <PopularPlaces onPick={(pl) => applyPlace(pl, 'pickup')} />
               <LevelUnitRow value={pickup} onChange={setPickup} />
               <div className="flex items-center gap-2">
                 <button
@@ -281,7 +274,6 @@ export default function RideBooking({ customer, onRideRequested }) {
                 placeholder="Where to drop you off"
                 alwaysOfferTyped
               />
-              <PopularPlaces onPick={(pl) => applyPlace(pl, 'dropoff')} />
               <LevelUnitRow value={dropoff} onChange={setDropoff} />
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -430,24 +422,5 @@ export default function RideBooking({ customer, onRideRequested }) {
   )
 }
 
-// The 12 preset Singapore places from the old RideSG — tap to fill the
-// address field (address + exact coordinates, so the fare is exact).
-function PopularPlaces({ onPick }) {
-  return (
-    <div>
-      <div className="text-xs font-semibold text-gray-500 mb-1.5">Popular places</div>
-      <div className="flex flex-wrap gap-1.5">
-        {RIDE_PLACES.map((p) => (
-          <button
-            key={p.label}
-            type="button"
-            onClick={() => onPick(p)}
-            className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-1 text-xs font-semibold text-blue-700"
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
+// (Popular places chips removed 2026-12-07 at Jayson's request — GoRide
+// booking now uses address search only.)

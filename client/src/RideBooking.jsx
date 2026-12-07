@@ -1,21 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddressField from './AddressField'
 import RouteMap from './RouteMap'
-import { EMPTY_ADDR, LevelUnitRow, SG_CENTRE, toApiAddress, tryGeocode } from './Booking'
+import { EMPTY_ADDR, SG_CENTRE, toApiAddress, tryGeocode } from './Booking'
 import {
   getRideQuote,
   requestRide,
   getToken,
 } from './api'
 import { fmtCents } from './utils'
-import { RIDE_TIERS } from './ride'
+import {
+  RIDE_SERVICES,
+  RIDE_FILTERS,
+  serviceMatchesFilter,
+  dropoffWindowText,
+} from './ride'
 
 // GoRideSG ride booking — the ride half of the merged customer app.
 // Same address search as delivery (OneMap via the server + Photon direct
-// from the phone, same stay-visible behaviour), Level + Unit boxes on
-// both ends, rider name/contact prefilled from the account (required —
-// the driver needs to reach the rider), 4 vehicle tiers with live
-// distance-based fares, Cash / Card, then Request ride.
+// from the phone, same stay-visible behaviour), rider name/contact
+// prefilled from the account (required — the driver needs to reach the
+// rider), 17 GoRide services with live distance-based fares, Cash / Card,
+// then Request ride. No Level / Unit boxes (removed 2026-12-07 at
+// Jayson's request) and no Popular places chips.
+//
+// The service list is the TADA-style list Jayson asked for, rebuilt
+// with GoRide names: filter chips (All / Fixed / Metered / Family /
+// Pets / Wheelchair), a Child-Friendly checkbox (booster-seat cars
+// only), and a Multi-Service toggle (pick several services, the fare
+// shown and charged is the lowest). Metered taxis show "Metered — fare
+// by meter" and cannot be booked yet (ride_orders has no nullable fare
+// or pricing column — see server/actions.js).
 //
 // Card rides are NOT charged at request time: there is no driver and no
 // trip yet. Card is recorded as the payment method (the 2.8% + $0.50 fee
@@ -26,7 +40,11 @@ export default function RideBooking({ customer, onRideRequested }) {
   const [dropoff, setDropoff] = useState(EMPTY_ADDR())
   const [riderName, setRiderName] = useState('')
   const [riderPhone, setRiderPhone] = useState('')
-  const [tier, setTier] = useState('economy')
+  const [service, setService] = useState('anyride')
+  const [multiService, setMultiService] = useState(false)
+  const [multiSelected, setMultiSelected] = useState(['anyride'])
+  const [childFriendly, setChildFriendly] = useState(false)
+  const [filter, setFilter] = useState('all')
   const [payment, setPayment] = useState('Cash')
   const [quote, setQuote] = useState(null) // {distanceKm, estimated, tiers:[...]}
   const [quoteLoading, setQuoteLoading] = useState(false)
@@ -100,10 +118,54 @@ export default function RideBooking({ customer, onRideRequested }) {
     }
   }, [routeReady, pickup, dropoff, payment, resolveCoords])
 
+  // Services shown after the filter chips + Child-Friendly checkbox.
+  const visibleServices = useMemo(
+    () => RIDE_SERVICES.filter((s) => serviceMatchesFilter(s, filter, childFriendly)),
+    [filter, childFriendly],
+  )
+
+  // Keys the rider has picked: one in single mode, several in multi.
+  const selectedKeys = useMemo(
+    () => (multiService ? multiSelected : [service]),
+    [multiService, multiSelected, service],
+  )
+
+  // If a filter / the Child-Friendly box hides every selected service,
+  // fall back to the first visible one so the form never points at a
+  // service the rider can no longer see.
+  useEffect(() => {
+    if (visibleServices.length === 0) return
+    const visible = new Set(visibleServices.map((s) => s.key))
+    if (multiService) {
+      if (!multiSelected.some((k) => visible.has(k))) {
+        setMultiSelected([visibleServices[0].key])
+      }
+    } else if (!visible.has(service)) {
+      setService(visibleServices[0].key)
+    }
+  }, [visibleServices, multiService, multiSelected, service])
+
+  // The fare shown and charged is the LOWEST fixed fare among the
+  // selected services. Metered services have no fixed fare (fareCents
+  // null) and are never the effective quote.
   const selectedQuote = useMemo(() => {
     if (!quote || !Array.isArray(quote.tiers)) return null
-    return quote.tiers.find((q) => q.tier === tier) || quote.tiers[0] || null
-  }, [quote, tier])
+    const fixed = quote.tiers.filter(
+      (q) => selectedKeys.includes(q.tier) && !q.metered && q.fareCents != null,
+    )
+    if (!fixed.length) return null
+    return fixed.reduce((a, b) => (b.fareCents < a.fareCents ? b : a))
+  }, [quote, selectedKeys])
+
+  const anyMeteredSelected = useMemo(() => {
+    const byKey = new Map(RIDE_SERVICES.map((s) => [s.key, s]))
+    return selectedKeys.some((k) => byKey.get(k)?.pricing === 'metered')
+  }, [selectedKeys])
+
+  const dropWindow = useMemo(
+    () => (quote?.distanceKm ? dropoffWindowText(quote.distanceKm) : null),
+    [quote],
+  )
 
   const cardFeeCents = useMemo(() => {
     if (payment !== 'Card' || !selectedQuote) return 0
@@ -114,6 +176,39 @@ export default function RideBooking({ customer, onRideRequested }) {
     if (!selectedQuote) return 0
     return selectedQuote.totalCents ?? selectedQuote.fareCents
   }, [selectedQuote])
+
+  const toggleService = (key) => {
+    if (multiService) {
+      setMultiSelected((prev) =>
+        prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+      )
+    } else {
+      setService(key)
+    }
+  }
+
+  const toggleMultiService = () => {
+    if (!multiService) {
+      // Turning multi on: start from the service already picked.
+      setMultiSelected([service])
+      setMultiService(true)
+    } else {
+      // Turning multi off: keep the cheapest picked service.
+      const byKey = new Map(RIDE_SERVICES.map((s) => [s.key, s]))
+      const fixed = multiSelected.filter((k) => byKey.get(k)?.pricing === 'fixed')
+      if (fixed.length) setService(fixed[0])
+      setMultiService(false)
+    }
+  }
+
+  const toggleChildFriendly = () => {
+    if (!childFriendly) {
+      // Booster-seat cars only: Junior + Junior Large.
+      if (multiService) setMultiSelected(['junior'])
+      else setService('junior')
+    }
+    setChildFriendly(!childFriendly)
+  }
 
   const mapPoints = useMemo(() => {
     const pts = []
@@ -132,7 +227,11 @@ export default function RideBooking({ customer, onRideRequested }) {
   const resetForm = () => {
     setPickup(EMPTY_ADDR())
     setDropoff(EMPTY_ADDR())
-    setTier('economy')
+    setService('anyride')
+    setMultiService(false)
+    setMultiSelected(['anyride'])
+    setChildFriendly(false)
+    setFilter('all')
     setPayment('Cash')
     setQuote(null)
     setConfirmation(null)
@@ -160,7 +259,7 @@ export default function RideBooking({ customer, onRideRequested }) {
         pickupUnit: p.unit || '',
         dropoffLevel: d.level || '',
         dropoffUnit: d.unit || '',
-        tier,
+        ...(multiService ? { tiers: multiSelected } : { tier: service }),
         riderName: riderName.trim(),
         riderPhone: riderPhone.trim(),
         paymentMethod: payment,
@@ -169,6 +268,7 @@ export default function RideBooking({ customer, onRideRequested }) {
       const data = await requestRide(body)
       setConfirmation({
         rideNumber: data.rideNumber || '',
+        serviceLabel: data.serviceLabel || '',
         fareCents: data.fareCents ?? totalCents,
         totalCents: data.totalCents ?? totalCents,
       })
@@ -196,6 +296,12 @@ export default function RideBooking({ customer, onRideRequested }) {
               <span className="text-gray-500 text-sm">Ride</span>
               <span className="font-bold">{confirmation.rideNumber || '—'}</span>
             </div>
+            {confirmation.serviceLabel && (
+              <div className="flex justify-between gap-3">
+                <span className="text-gray-500 text-sm shrink-0">Service</span>
+                <span className="font-semibold text-right">{confirmation.serviceLabel}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-gray-500 text-sm">Fare</span>
               <span className="font-bold">{fmtCents(confirmation.totalCents)}</span>
@@ -257,7 +363,6 @@ export default function RideBooking({ customer, onRideRequested }) {
                 onChange={setPickup}
                 placeholder="Where to pick you up"
               />
-              <LevelUnitRow value={pickup} onChange={setPickup} />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -274,7 +379,6 @@ export default function RideBooking({ customer, onRideRequested }) {
                 placeholder="Where to drop you off"
                 alwaysOfferTyped
               />
-              <LevelUnitRow value={dropoff} onChange={setDropoff} />
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-gray-500 mb-1">Rider name</label>
@@ -313,32 +417,123 @@ export default function RideBooking({ customer, onRideRequested }) {
           )}
         </div>
 
-        {/* Ride types — live prices per tier */}
+        {/* Ride services — TADA-style list: filters, Child-Friendly,
+            Multi-Service, one card per service with live price */}
         <div className="mt-5">
           <h2 className="text-base font-bold mb-2">Choose your ride</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {RIDE_TIERS.map((t) => {
-              const q = quote?.tiers?.find((x) => x.tier === t.key)
+
+          {/* Top row: Child-Friendly + Multi-Service */}
+          <div className="flex items-center justify-between gap-3 mb-2">
+            <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={childFriendly}
+                onChange={toggleChildFriendly}
+                className="w-5 h-5 accent-blue-600"
+              />
+              Child-Friendly (&lt; 1.35m)
+            </label>
+            <button
+              type="button"
+              onClick={toggleMultiService}
+              className="flex items-center gap-2 text-sm font-semibold text-gray-800"
+              aria-pressed={multiService}
+            >
+              Multi-Service
+              <span
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  multiService ? 'bg-blue-600' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    multiService ? 'translate-x-5' : ''
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+
+          {/* Filter chips */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+            {RIDE_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setFilter(f.key)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  filter === f.key
+                    ? 'bg-gray-800 text-white'
+                    : 'bg-white border border-gray-200 text-gray-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Service cards */}
+          <div className="space-y-2 mt-2">
+            {visibleServices.map((svc) => {
+              const q = quote?.tiers?.find((x) => x.tier === svc.key)
+              const isSelected = selectedKeys.includes(svc.key)
+              const price = svc.pricing === 'metered'
+                ? 'Metered'
+                : q
+                  ? fmtCents(q.totalCents)
+                  : quoteLoading
+                    ? '…'
+                    : '—'
               return (
                 <button
-                  key={t.key}
+                  key={svc.key}
                   type="button"
-                  onClick={() => setTier(t.key)}
-                  className={`rounded-xl border p-3 text-left ${
-                    tier === t.key
+                  onClick={() => toggleService(svc.key)}
+                  className={`w-full rounded-xl border p-3 text-left ${
+                    isSelected
                       ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
                       : 'border-gray-200 bg-white'
                   }`}
                 >
-                  <div className="font-semibold text-sm">{t.label}</div>
-                  <div className="text-xs text-gray-500">{t.seats} · {t.note}</div>
-                  <div className="text-sm font-bold mt-1">
-                    {q ? fmtCents(q.totalCents) : quoteLoading ? '…' : '—'}
+                  <div className="flex gap-3 items-center">
+                    <div className="shrink-0 w-14 h-14 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center">
+                      <CarIcon />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-sm">{svc.label}</span>
+                        <span className="inline-flex items-center gap-0.5 text-xs text-gray-500">
+                          <PersonIcon />
+                          {svc.seats}
+                        </span>
+                      </div>
+                      {dropWindow && (
+                        <div className="text-xs text-gray-500">{dropWindow}</div>
+                      )}
+                      <div className="text-xs text-gray-500 truncate">{svc.note}</div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="font-bold text-base">{price}</div>
+                      {multiService && isSelected && (
+                        <div className="text-blue-600 font-bold">✓</div>
+                      )}
+                    </div>
                   </div>
                 </button>
               )
             })}
+            {visibleServices.length === 0 && (
+              <div className="rounded-xl bg-white border border-gray-200 p-4 text-sm text-gray-500">
+                No services match this filter.
+              </div>
+            )}
           </div>
+          {multiService && (
+            <p className="text-xs text-gray-500 mt-2">
+              Multi-Service is on — tick more than one ride. The fare shown and charged is the
+              lowest of the services you pick.
+            </p>
+          )}
         </div>
 
         {/* Payment */}
@@ -373,6 +568,14 @@ export default function RideBooking({ customer, onRideRequested }) {
             {quoteError && <div className="text-red-600">{quoteError}</div>}
             {selectedQuote && (
               <>
+                {multiService && selectedKeys.length > 1 && (
+                  <div className="text-gray-500">
+                    Lowest of {selectedKeys.length} services —{' '}
+                    {selectedKeys
+                      .map((k) => RIDE_SERVICES.find((s) => s.key === k)?.label || k)
+                      .join(', ')}
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-gray-500">Ride fare</span>
                   <span className="font-semibold">{fmtCents(selectedQuote.fareCents)}</span>
@@ -395,7 +598,13 @@ export default function RideBooking({ customer, onRideRequested }) {
                 </div>
               </>
             )}
-            {!selectedQuote && !quoteLoading && !quoteError && (
+            {!selectedQuote && !quoteLoading && !quoteError && anyMeteredSelected && (
+              <div className="text-gray-500">
+                Metered — fare by meter. Metered taxi booking needs a small database update
+                before it can be booked, so pick a fixed-fare ride for now.
+              </div>
+            )}
+            {!selectedQuote && !quoteLoading && !quoteError && !anyMeteredSelected && (
               <div className="text-gray-500">Enter pickup and drop-off addresses to see the fare.</div>
             )}
           </div>
@@ -407,14 +616,16 @@ export default function RideBooking({ customer, onRideRequested }) {
           )}
           <button
             type="submit"
-            disabled={busy || !selectedQuote}
+            disabled={busy || !selectedQuote || anyMeteredSelected}
             className="mt-4 w-full rounded-lg bg-blue-600 py-3.5 text-base font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {busy
               ? 'Requesting…'
-              : selectedQuote
+              : selectedQuote && !anyMeteredSelected
                 ? `Request ride · ${fmtCents(totalCents)}`
-                : 'Request ride'}
+                : anyMeteredSelected
+                  ? 'Metered — booking not available yet'
+                  : 'Request ride'}
           </button>
         </div>
       </div>
@@ -424,3 +635,29 @@ export default function RideBooking({ customer, onRideRequested }) {
 
 // (Popular places chips removed 2026-12-07 at Jayson's request — GoRide
 // booking now uses address search only.)
+
+// Generic car + person glyphs for the service cards (plain SVG shapes,
+// no brand logos).
+function CarIcon() {
+  return (
+    <svg viewBox="0 0 48 24" className="w-11 h-6" aria-hidden="true">
+      <path
+        d="M4 16 L7 9 Q8 7 10 7 L15 7 L20 3 Q21 2 23 2 L32 2 Q34 2 35 3 L39 7 L42 8 Q45 9 45 12 L45 16 Q45 18 43 18 L5 18 Q3 18 3 16 Z"
+        fill="#2563eb"
+      />
+      <circle cx="14" cy="18" r="4.2" fill="#111827" />
+      <circle cx="14" cy="18" r="1.7" fill="#d1d5db" />
+      <circle cx="36" cy="18" r="4.2" fill="#111827" />
+      <circle cx="36" cy="18" r="1.7" fill="#d1d5db" />
+    </svg>
+  )
+}
+
+function PersonIcon() {
+  return (
+    <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true">
+      <circle cx="6" cy="3.2" r="2" fill="currentColor" />
+      <path d="M1.8 11 Q1.8 6.8 6 6.8 Q10.2 6.8 10.2 11 Z" fill="currentColor" />
+    </svg>
+  )
+}

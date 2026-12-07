@@ -1,15 +1,35 @@
 // GoRideSG ride side — client catalogue, places and labels.
-// The 4 tiers and their fare rules live server-side (server/rideFare.js);
-// this file is only the display catalogue + the 12 preset places.
+// The 17 services and their fare rules live server-side
+// (server/rideFare.js); this file is only the display catalogue +
+// the 12 preset places.
 //
-// The 12 places are the old RideSG tap-to-pick suggestions. The v3 source
-// is gone, so the exact v3 list was not recoverable — only "Jurong East"
-// is confirmed from the old build. These 12 are the major Singapore hubs
-// a rider would tap (each with real coordinates, so the fare is exact
-// when one is picked). Typed addresses still work through the same
-// OneMap + Photon search as delivery, and a typed address with no match
-// stays bookable as entered (fare estimated from central Singapore).
+// The 17 services are the TADA-style list Jayson asked for on
+// 2026-12-07, rebuilt with GoRide names — no TADA brand names or logos.
+// `category` drives the filter chips (standard | family | pets |
+// wheelchair); `pricing` is 'fixed' or 'metered'.
+export const RIDE_SERVICES = [
+  { key: 'anyride', label: 'AnyRide', seats: 4, note: 'Find the nearest car or taxi', category: 'standard', pricing: 'fixed' },
+  { key: 'goride_go', label: 'GoRide GO', seats: 4, note: 'Smoother pickup with a nearby car', category: 'standard', pricing: 'fixed' },
+  { key: 'economy_large', label: 'Economy Large', seats: 6, note: 'Find the nearest 6-Seater Economy car', category: 'standard', pricing: 'fixed' },
+  { key: 'junior', label: 'Junior', seats: 4, note: '4-Seater car with a Booster Seat', category: 'family', pricing: 'fixed' },
+  { key: 'junior_large', label: 'Junior Large', seats: 6, note: '6-Seater Car with a Booster Seat', category: 'family', pricing: 'fixed' },
+  { key: 'pets_carrier', label: 'Pets (Carrier)', seats: 2, note: 'Find the nearest car for your pet in a carrier', category: 'pets', pricing: 'fixed' },
+  { key: 'pets_leashed', label: 'Pets (Leashed)', seats: 2, note: 'Find the nearest car for your leashed pet', category: 'pets', pricing: 'fixed' },
+  { key: 'premium', label: 'Premium', seats: 4, note: 'Find the nearest 4-Seater Premium car', category: 'standard', pricing: 'fixed' },
+  { key: 'premium_large', label: 'Premium Large', seats: 6, note: 'Find the nearest 6-Seater Premium car', category: 'standard', pricing: 'fixed' },
+  { key: 'standard_taxi', label: 'Standard Taxi', seats: 4, note: 'Find the nearest 4-Seater Taxi', category: 'standard', pricing: 'fixed' },
+  { key: 'exec_large', label: 'Exec Large', seats: 6, note: 'Tailored for comfort and spacious rides', category: 'standard', pricing: 'fixed' },
+  { key: 'go_green', label: 'Go Green', seats: 4, note: 'Go Green. Book an eco-friendly ride', category: 'standard', pricing: 'fixed' },
+  { key: 'wheelchair_space', label: 'Wheelchair Space', seats: 4, note: 'Boot space for a folded wheelchair', category: 'wheelchair', pricing: 'fixed' },
+  { key: 'taxi_metered_standard', label: 'Standard Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
+  { key: 'taxi_metered_large', label: 'Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
+  { key: 'taxi_metered_premium', label: 'Premium Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
+  { key: 'taxi_metered_premium_large', label: 'Premium Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
+]
 
+// The old 4 v3 tiers, kept so old ride_orders rows (vehicle_tier =
+// 'comfort' or 'xl') still get a proper label in My Rides. They are
+// not in the service list.
 export const RIDE_TIERS = [
   { key: 'economy', label: 'Economy', seats: '4 seats', note: 'Affordable everyday rides' },
   { key: 'comfort', label: 'Comfort', seats: '4 seats', note: 'Newer cars, more legroom' },
@@ -17,6 +37,42 @@ export const RIDE_TIERS = [
   { key: 'xl', label: 'XL', seats: '6 seats', note: 'Room for 6 passengers' },
 ]
 
+// Filter chips for the service list. Family shows Junior + Junior
+// Large; Pets shows the two Pets services; Wheelchair shows Wheelchair
+// Space; Metered shows the 4 metered taxis; Fixed shows all fixed-fare
+// services.
+export const RIDE_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'fixed', label: 'Fixed' },
+  { key: 'metered', label: 'Metered' },
+  { key: 'family', label: 'Family' },
+  { key: 'pets', label: 'Pets' },
+  { key: 'wheelchair', label: 'Wheelchair' },
+]
+
+export function serviceMatchesFilter(svc, filter, childFriendly) {
+  if (!svc) return false
+  if (childFriendly && svc.category !== 'family') return false
+  if (filter === 'all') return true
+  if (filter === 'fixed') return svc.pricing === 'fixed'
+  if (filter === 'metered') return svc.pricing === 'metered'
+  return svc.category === filter
+}
+
+// Drop-off window, estimated from distance only:
+// minutes = ceil(distanceKm / 0.5) + 5, window [now+min, now+min+5].
+// No live-traffic claim — the time comes only from the distance.
+export function dropoffWindowText(distanceKm, now = new Date()) {
+  const mins = Math.ceil(Number(distanceKm || 0) / 0.5) + 5
+  const fmt = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const start = new Date(now.getTime() + mins * 60000)
+  const end = new Date(now.getTime() + (mins + 5) * 60000)
+  return `Drop off ${fmt(start)}~${fmt(end)}`
+}
+
+// The 12 preset Singapore places from the old RideSG — kept for the
+// record (the Popular places chips were removed from booking on
+// 2026-12-07, so this list is currently unused by the form).
 export const RIDE_PLACES = [
   { label: 'Jurong East', address: 'Jurong East MRT Station, Singapore', lat: 1.3331, lng: 103.7422 },
   { label: 'Orchard Road', address: 'Orchard Road, Singapore', lat: 1.3048, lng: 103.8318 },
@@ -66,5 +122,19 @@ export function rideFareCents(ride) {
 }
 
 export function rideTierLabel(key) {
-  return RIDE_TIERS.find((t) => t.key === key)?.label || key || '—'
+  if (!key) return '—'
+  // Multi-Service rides store the selected keys comma-joined in
+  // vehicle_tier — label each part and join with ' + '.
+  return String(key)
+    .split(',')
+    .map((k) => {
+      const k2 = k.trim()
+      return (
+        RIDE_SERVICES.find((t) => t.key === k2)?.label ||
+        RIDE_TIERS.find((t) => t.key === k2)?.label ||
+        k2 ||
+        '—'
+      )
+    })
+    .join(' + ')
 }

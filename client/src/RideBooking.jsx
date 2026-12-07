@@ -499,8 +499,13 @@ export default function RideBooking({ customer, onRideRequested }) {
                   }`}
                 >
                   <div className="flex gap-3 items-center">
-                    <div className="shrink-0 w-14 h-14 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center">
-                      <CarIcon />
+                    <div className="relative shrink-0 w-28 h-14 rounded-xl bg-white border border-gray-100 overflow-hidden flex items-center justify-center">
+                      <img src={svc.photo} alt={svc.label} className="w-full h-full object-contain" />
+                      {svc.badge && (
+                        <span className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-white border border-gray-200 shadow-sm flex items-center justify-center">
+                          <ServiceBadge badge={svc.badge} />
+                        </span>
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -651,21 +656,62 @@ export default function RideBooking({ customer, onRideRequested }) {
 // (Popular places chips removed 2026-12-07 at Jayson's request — GoRide
 // booking now uses address search only.)
 
-// Generic car + person glyphs for the service cards (plain SVG shapes,
-// no brand logos).
-function CarIcon() {
-  return (
-    <svg viewBox="0 0 48 24" className="w-11 h-6" aria-hidden="true">
-      <path
-        d="M4 16 L7 9 Q8 7 10 7 L15 7 L20 3 Q21 2 23 2 L32 2 Q34 2 35 3 L39 7 L42 8 Q45 9 45 12 L45 16 Q45 18 43 18 L5 18 Q3 18 3 16 Z"
-        fill="#2563eb"
-      />
-      <circle cx="14" cy="18" r="4.2" fill="#111827" />
-      <circle cx="14" cy="18" r="1.7" fill="#d1d5db" />
-      <circle cx="36" cy="18" r="4.2" fill="#111827" />
-      <circle cx="36" cy="18" r="1.7" fill="#d1d5db" />
-    </svg>
-  )
+// Service cards now show vehicle photos (client/public/*.jpg) with a
+// small badge overlay — the old generic CarIcon was removed 2026-12-07.
+
+// Small overlay badges on the service photos, like TADA's cards
+// (bolt on GO, paw on Pets, child on Junior, leaf on Go Green,
+// wheelchair on Wheelchair Space). Plain SVG shapes, no brand marks.
+function ServiceBadge({ badge }) {
+  if (badge === 'bolt') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+        <path d="M13 2 L3 14 h7 l-1 8 10-12 h-7 l1-8 z" fill="#f59e0b" />
+      </svg>
+    )
+  }
+  if (badge === 'paw') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+        <g fill="#374151">
+          <ellipse cx="12" cy="15.5" rx="5" ry="4.2" />
+          <circle cx="6.5" cy="10.5" r="1.9" />
+          <circle cx="10" cy="7.5" r="1.9" />
+          <circle cx="14.5" cy="7.5" r="1.9" />
+          <circle cx="18" cy="10.5" r="1.9" />
+        </g>
+      </svg>
+    )
+  }
+  if (badge === 'child') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+        <g fill="#2563eb">
+          <circle cx="12" cy="6.5" r="3.2" />
+          <path d="M4 21 Q4 12.5 12 12.5 Q20 12.5 20 21 Z" />
+        </g>
+      </svg>
+    )
+  }
+  if (badge === 'leaf') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+        <path d="M12 3 C6.5 7 5 12.5 12 21 C19 12.5 17.5 7 12 3 Z" fill="#16a34a" />
+      </svg>
+    )
+  }
+  if (badge === 'wheelchair') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+        <g fill="none" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round">
+          <circle cx="10.5" cy="17" r="5" />
+          <path d="M13.5 8 v5.5 h5.5 l2.5 5" strokeWidth="2.2" />
+        </g>
+        <circle cx="13.5" cy="4.8" r="2.3" fill="#2563eb" />
+      </svg>
+    )
+  }
+  return null
 }
 
 function PersonIcon() {

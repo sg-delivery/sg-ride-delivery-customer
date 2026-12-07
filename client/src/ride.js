@@ -6,25 +6,29 @@
 // The 17 services are the TADA-style list Jayson asked for on
 // 2026-12-07, rebuilt with GoRide names — no TADA brand names or logos.
 // `category` drives the filter chips (standard | family | pets |
-// wheelchair); `pricing` is 'fixed' or 'metered'.
+// wheelchair); `pricing` is 'fixed' or 'metered'. `photo` is the
+// vehicle photo on the card (original photos made for GoRide, in
+// client/public/ — no TADA artwork); `badge` is the small overlay
+// badge on the photo ('bolt' | 'paw' | 'child' | 'leaf' |
+// 'wheelchair'), like TADA's cards.
 export const RIDE_SERVICES = [
-  { key: 'anyride', label: 'AnyRide', seats: 4, note: 'Find the nearest car or taxi', category: 'standard', pricing: 'fixed' },
-  { key: 'goride_go', label: 'GoRide GO', seats: 4, note: 'Smoother pickup with a nearby car', category: 'standard', pricing: 'fixed' },
-  { key: 'economy_large', label: 'Economy Large', seats: 6, note: 'Find the nearest 6-Seater Economy car', category: 'standard', pricing: 'fixed' },
-  { key: 'junior', label: 'Junior', seats: 4, note: '4-Seater car with a Booster Seat', category: 'family', pricing: 'fixed' },
-  { key: 'junior_large', label: 'Junior Large', seats: 6, note: '6-Seater Car with a Booster Seat', category: 'family', pricing: 'fixed' },
-  { key: 'pets_carrier', label: 'Pets (Carrier)', seats: 2, note: 'Find the nearest car for your pet in a carrier', category: 'pets', pricing: 'fixed' },
-  { key: 'pets_leashed', label: 'Pets (Leashed)', seats: 2, note: 'Find the nearest car for your leashed pet', category: 'pets', pricing: 'fixed' },
-  { key: 'premium', label: 'Premium', seats: 4, note: 'Find the nearest 4-Seater Premium car', category: 'standard', pricing: 'fixed' },
-  { key: 'premium_large', label: 'Premium Large', seats: 6, note: 'Find the nearest 6-Seater Premium car', category: 'standard', pricing: 'fixed' },
-  { key: 'standard_taxi', label: 'Standard Taxi', seats: 4, note: 'Find the nearest 4-Seater Taxi', category: 'standard', pricing: 'fixed' },
-  { key: 'exec_large', label: 'Exec Large', seats: 6, note: 'Tailored for comfort and spacious rides', category: 'standard', pricing: 'fixed' },
-  { key: 'go_green', label: 'Go Green', seats: 4, note: 'Go Green. Book an eco-friendly ride', category: 'standard', pricing: 'fixed' },
-  { key: 'wheelchair_space', label: 'Wheelchair Space', seats: 4, note: 'Boot space for a folded wheelchair', category: 'wheelchair', pricing: 'fixed' },
-  { key: 'taxi_metered_standard', label: 'Standard Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
-  { key: 'taxi_metered_large', label: 'Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
-  { key: 'taxi_metered_premium', label: 'Premium Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
-  { key: 'taxi_metered_premium_large', label: 'Premium Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered' },
+  { key: 'anyride', label: 'AnyRide', seats: 4, note: 'Find the nearest car or taxi', category: 'standard', pricing: 'fixed', photo: '/taxi-yellow.jpg', badge: null },
+  { key: 'goride_go', label: 'GoRide GO', seats: 4, note: 'Smoother pickup with a nearby car', category: 'standard', pricing: 'fixed', photo: '/taxi-yellow.jpg', badge: 'bolt' },
+  { key: 'economy_large', label: 'Economy Large', seats: 6, note: 'Find the nearest 6-Seater Economy car', category: 'standard', pricing: 'fixed', photo: '/mpv-silver.jpg', badge: null },
+  { key: 'junior', label: 'Junior', seats: 4, note: '4-Seater car with a Booster Seat', category: 'family', pricing: 'fixed', photo: '/sedan-silver.jpg', badge: 'child' },
+  { key: 'junior_large', label: 'Junior Large', seats: 6, note: '6-Seater Car with a Booster Seat', category: 'family', pricing: 'fixed', photo: '/mpv-silver.jpg', badge: 'child' },
+  { key: 'pets_carrier', label: 'Pets (Carrier)', seats: 2, note: 'Find the nearest car for your pet in a carrier', category: 'pets', pricing: 'fixed', photo: '/taxi-yellow.jpg', badge: 'paw' },
+  { key: 'pets_leashed', label: 'Pets (Leashed)', seats: 2, note: 'Find the nearest car for your leashed pet', category: 'pets', pricing: 'fixed', photo: '/taxi-yellow.jpg', badge: 'paw' },
+  { key: 'premium', label: 'Premium', seats: 4, note: 'Find the nearest 4-Seater Premium car', category: 'standard', pricing: 'fixed', photo: '/sedan-black.jpg', badge: null },
+  { key: 'premium_large', label: 'Premium Large', seats: 6, note: 'Find the nearest 6-Seater Premium car', category: 'standard', pricing: 'fixed', photo: '/sedan-black.jpg', badge: null },
+  { key: 'standard_taxi', label: 'Standard Taxi', seats: 4, note: 'Find the nearest 4-Seater Taxi', category: 'standard', pricing: 'fixed', photo: '/taxi-yellow.jpg', badge: null },
+  { key: 'exec_large', label: 'Exec Large', seats: 6, note: 'Tailored for comfort and spacious rides', category: 'standard', pricing: 'fixed', photo: '/sedan-black.jpg', badge: null },
+  { key: 'go_green', label: 'Go Green', seats: 4, note: 'Go Green. Book an eco-friendly ride', category: 'standard', pricing: 'fixed', photo: '/sedan-silver.jpg', badge: 'leaf' },
+  { key: 'wheelchair_space', label: 'Wheelchair Space', seats: 4, note: 'Boot space for a folded wheelchair', category: 'wheelchair', pricing: 'fixed', photo: '/mpv-silver.jpg', badge: 'wheelchair' },
+  { key: 'taxi_metered_standard', label: 'Standard Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered', photo: '/taxi-yellow.jpg', badge: null },
+  { key: 'taxi_metered_large', label: 'Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered', photo: '/mpv-silver.jpg', badge: null },
+  { key: 'taxi_metered_premium', label: 'Premium Taxi – Metered', seats: 4, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered', photo: '/sedan-black.jpg', badge: null },
+  { key: 'taxi_metered_premium_large', label: 'Premium Large Taxi – Metered', seats: 6, note: '*Additional taxi surcharge(s) may apply', category: 'standard', pricing: 'metered', photo: '/sedan-black.jpg', badge: null },
 ]
 
 // The old 4 v3 tiers, kept so old ride_orders rows (vehicle_tier =

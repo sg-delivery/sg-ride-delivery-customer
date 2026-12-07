@@ -5,6 +5,7 @@ import { EMPTY_ADDR, SG_CENTRE, toApiAddress, tryGeocode } from './Booking'
 import {
   getRideQuote,
   requestRide,
+  cancelRide,
   getToken,
 } from './api'
 import { fmtCents } from './utils'
@@ -52,6 +53,7 @@ export default function RideBooking({ customer, onRideRequested }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
+  const [cancelling, setCancelling] = useState(false)
   const geocodedRef = useRef({})
 
   // Prefill rider from the signed-in account (editable).
@@ -318,6 +320,7 @@ export default function RideBooking({ customer, onRideRequested }) {
             The driver side is not connected yet, so no driver can accept this ride right now.
             Nothing is charged until a trip happens.
           </p>
+          {error && <p className="text-sm text-red-600 mt-3">{error}</p>}
           <div className="mt-6 space-y-2">
             <button
               type="button"
@@ -336,6 +339,28 @@ export default function RideBooking({ customer, onRideRequested }) {
             >
               Book another ride
             </button>
+            {confirmation.rideNumber && (
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={async () => {
+                  if (!window.confirm(`Cancel ride ${confirmation.rideNumber}?`)) return
+                  setCancelling(true)
+                  setError('')
+                  try {
+                    await cancelRide(getToken(), confirmation.rideNumber)
+                    resetForm()
+                  } catch (err) {
+                    setError(err.message)
+                  } finally {
+                    setCancelling(false)
+                  }
+                }}
+                className="w-full rounded-lg border border-red-200 bg-white py-3 font-semibold text-red-600"
+              >
+                {cancelling ? 'Cancelling…' : 'Cancel ride'}
+              </button>
+            )}
           </div>
         </div>
       </div>

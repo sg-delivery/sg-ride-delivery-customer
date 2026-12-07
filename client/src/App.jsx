@@ -17,9 +17,6 @@ import { fmtCents } from './utils'
 import PasswordField from './PasswordField'
 import Booking from './Booking'
 import Orders from './Orders'
-import RideBooking from './RideBooking'
-import Rides from './Rides'
-import ServiceSwitch from './ServiceSwitch'
 import GuestHome from './GuestHome'
 import AdminChat from './AdminChat'
 import Feedback from './Feedback'
@@ -35,8 +32,7 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('guest') // setup|settings|guest|login|signup|forgot|booking|orders|rides|account|adminChat|feedback
-  const [service, setService] = useState('delivery') // ride|delivery — merged app home switch (Grab-style)
+  const [view, setView] = useState('guest') // setup|settings|guest|login|signup|forgot|booking|orders|account|adminChat|feedback
   const [customer, setCustomer] = useState(() => getStoredCustomer())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
@@ -181,8 +177,6 @@ export default function App() {
   // until the customer confirms the booking as normal.
   const handleBookAgain = (order) => {
     if (!order) return
-    // "Book again" is a delivery order — switch back to the delivery form.
-    setService('delivery')
     setBookingPrefill({
       pickup: {
         address: order.pickupAddress || '',
@@ -219,7 +213,7 @@ export default function App() {
   if (!booted) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-gray-100">
-        <div className="text-gray-500 text-sm">Loading GO RIDE & DELIVERY…</div>
+        <div className="text-gray-500 text-sm">Loading SG Delivery…</div>
       </div>
     )
   }
@@ -345,26 +339,14 @@ export default function App() {
 
       <main className="flex-1 min-h-0">
         {view === 'booking' && (
-          <>
-            <ServiceSwitch service={service} onChange={setService} />
-            {service === 'ride' ? (
-              <RideBooking
-                customer={customer}
-                onRideRequested={(dest) => {
-                  if (dest === 'rides') setView('rides')
-                }}
-              />
-            ) : (
-              <Booking
-                customer={customer}
-                prefill={bookingPrefill}
-                onPrefillApplied={() => setBookingPrefill(null)}
-                onOrderPlaced={(dest) => {
-                  if (dest === 'orders') setView('orders')
-                }}
-              />
-            )}
-          </>
+          <Booking
+            customer={customer}
+            prefill={bookingPrefill}
+            onPrefillApplied={() => setBookingPrefill(null)}
+            onOrderPlaced={(dest) => {
+              if (dest === 'orders') setView('orders')
+            }}
+          />
         )}
         {view === 'orders' && (
           <Orders
@@ -373,7 +355,6 @@ export default function App() {
             onOpenFeedback={() => goView('feedback')}
           />
         )}
-        {view === 'rides' && <Rides />}
         {view === 'feedback' && <Feedback />}
         {view === 'account' && (
           <AccountScreen
@@ -386,11 +367,10 @@ export default function App() {
 
       {/* Bottom navigation — signed-in only; disabled while chat is locked */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-20">
-        <div className="max-w-2xl mx-auto grid grid-cols-5">
+        <div className="max-w-2xl mx-auto grid grid-cols-4">
           {[
             { key: 'booking', label: 'Book' },
             { key: 'orders', label: 'My Orders' },
-            { key: 'rides', label: 'My Rides' },
             { key: 'feedback', label: 'Feedback' },
             { key: 'account', label: 'Account' },
           ].map((t) => (

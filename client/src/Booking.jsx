@@ -49,7 +49,7 @@ export function toApiAddress(a) {
 
 // One-shot geocode attempt for a typed address with no coordinates yet.
 // Returns {lat, lng} from the first suggestion, or null.
-// Exported for the ride booking form, which geocodes the same way.
+// Exported for the delivery booking form, which geocodes the same way.
 export async function tryGeocode(address) {
   try {
     const data = await searchAddress(address)

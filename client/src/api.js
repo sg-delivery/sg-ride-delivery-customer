@@ -188,45 +188,6 @@ export const listCustomerOrders = (token, limit = 50) =>
   apiCall('listCustomerOrders', { token, limit })
 export const listNearbyDrivers = (token) => apiCall('listNearbyDrivers', { token })
 
-// Nearby driver: positions only — no names, phones or plates. Returns
-// null for a row without usable coordinates.
-export function normRide(r) {
-  if (!r) return null
-  const fareCents = r.fare_cents ?? r.fareCents ?? 0
-  const totalCents = r.total_cents ?? r.totalCents ?? fareCents
-  return {
-    raw: r,
-    id: r.id,
-    rideNumber: r.ride_number ?? r.rideNumber ?? '',
-    status: r.status || '',
-    createdAt: r.created_at ?? r.createdAt ?? '',
-    pickupAddress: r.pickup_address ?? r.pickupAddress ?? '',
-    dropoffAddress: r.dropoff_address ?? r.dropoffAddress ?? '',
-    pickupLevel: r.pickup_level ?? r.pickupLevel ?? '',
-    pickupUnit: r.pickup_unit ?? r.pickupUnit ?? '',
-    dropoffLevel: r.dropoff_level ?? r.dropoffLevel ?? '',
-    dropoffUnit: r.dropoff_unit ?? r.dropoffUnit ?? '',
-    pickupLat: r.pickup_lat ?? r.pickupLat ?? null,
-    pickupLng: r.pickup_lng ?? r.pickupLng ?? null,
-    dropoffLat: r.dropoff_lat ?? r.dropoffLat ?? null,
-    dropoffLng: r.dropoff_lng ?? r.dropoffLng ?? null,
-    tier: r.vehicle_tier ?? r.tier ?? '',
-    fareCents,
-    cardFeeCents: r.card_fee_cents ?? r.cardFeeCents ?? 0,
-    totalCents,
-    distanceKm: r.distance_km ?? r.distanceKm ?? null,
-    estimated: r.estimated ?? false,
-    paymentMethod: r.payment_method ?? r.paymentMethod ?? '',
-    riderName: r.rider_name ?? r.riderName ?? '',
-    riderPhone: r.rider_phone ?? r.riderPhone ?? '',
-    driverName: r.driver_name ?? r.driverName ?? '',
-    driverPhone: r.driver_phone ?? r.driverPhone ?? '',
-    driverVehicle: r.driver_vehicle ?? r.driverVehicle ?? '',
-    driverPlate: r.driver_plate ?? r.driverPlate ?? '',
-    rating: r.rating ?? null,
-  }
-}
-
 export function normNearbyDriver(d) {
   if (!d) return null
   const lat = d.lat ?? null
@@ -241,16 +202,6 @@ export function normNearbyDriver(d) {
   }
 }
 export const cancelOrder = (id) => apiCall('cancelOrder', { id })
-// ---- GoRideSG rides ----
-export const getRideQuote = (body) => apiCall('getRideQuote', body)
-export const requestRide = (body) => apiCall('requestRide', body)
-export const listMyRides = (token, limit = 50) =>
-  apiCall('listMyRides', { token, limit })
-export const getRide = (token, rideNumber) => apiCall('getRide', { token, rideNumber })
-export const cancelRide = (token, rideNumber) =>
-  apiCall('cancelRide', { token, rideNumber })
-export const rateRide = (token, rideNumber, rating) =>
-  apiCall('rateRide', { token, rideNumber, rating })
 export const listSavedAddresses = (token) => apiCall('listSavedAddresses', { token })
 export const saveSavedAddress = (token, address) =>
   apiCall('saveSavedAddress', { token, ...address })

@@ -873,7 +873,7 @@ async function getRideQuote(body) {
   if (!body.pickup || !body.pickup.address || !body.dropoff || !body.dropoff.address) {
     err('Please enter a pickup and a drop-off address.');
   }
-  // No tier given: quote all four tiers at once for the tier grid.
+  // No tier given: quote all 17 services at once for the service list.
   if (!body.tier) {
     return rideFare.computeRideQuotes({
       pickup: body.pickup,
@@ -891,21 +891,38 @@ async function getRideQuote(body) {
 
 async function requestRide(body) {
   const { customer } = await requireCustomer(body);
-  requireFields(body, ['pickup', 'dropoff', 'tier', 'riderName', 'riderPhone', 'paymentMethod']);
+  requireFields(body, ['pickup', 'dropoff', 'riderName', 'riderPhone', 'paymentMethod']);
   if (!body.pickup.address || !body.dropoff.address) err('Please enter a pickup and a drop-off address.');
-  const tierKey = String(body.tier || '').toLowerCase().replace(/[\s-]/g, '_');
-  if (!rideFare.RIDE_TIERS[tierKey]) {
-    err('Please choose a ride type: Economy, Comfort, Premium or XL.');
+  // One service (body.tier) or several (body.tiers, Multi-Service).
+  // Every key is validated and every fare is recomputed server-side —
+  // the client total is never trusted. A request naming no service at
+  // all is refused (no silent default).
+  const hasTier = typeof body.tier === 'string' && body.tier.trim().length > 0;
+  const hasTiers = Array.isArray(body.tiers) && body.tiers.length > 0;
+  if (!hasTier && !hasTiers) err('Please choose a ride service.');
+  const rawKeys = hasTiers ? body.tiers : [body.tier];
+  const keys = [...new Set(rawKeys.map((k) => rideFare.canonicalKey(k)))];
+  if (!keys.length || keys.some((k) => !k || !rideFare.RIDE_TIERS[k])) {
+    err('Please choose a ride service.');
   }
-  const tier = tierKey;
+  // Metered taxis cannot be booked yet: ride_orders has no way to store
+  // a metered fare (fare_cents is NOT NULL, and there is no pricing
+  // column). The metered services still list with a "Metered" price, but
+  // requesting one is refused with a plain message until the columns
+  // exist (see the 2026-12-07 handover note for the SQL).
+  if (keys.some((k) => rideFare.RIDE_TIERS[k].pricing === 'metered')) {
+    err('Metered taxi booking is not available yet — it needs a small database update. Please pick a fixed-fare ride for now.');
+  }
   if (!['Cash', 'Card'].includes(body.paymentMethod)) err('Please choose Cash or Card.');
-  // The fare is always recomputed server-side, never trusted from the client.
-  const quote = rideFare.computeRideQuote({
+  // Multi-Service: the fare is the LOWEST among the selected services.
+  const quotes = keys.map((k) => rideFare.computeRideQuote({
     pickup: body.pickup,
     dropoff: body.dropoff,
-    tier,
+    tier: k,
     paymentMethod: body.paymentMethod,
-  });
+  }));
+  quotes.sort((a, b) => a.fareCents - b.fareCents);
+  const quote = quotes[0];
   // Card rides are NOT charged at request time: there is no driver and no
   // trip yet. Card is recorded as the payment method (with the same
   // 2.8% + $0.50 fee shown in the quote); no card details are collected
@@ -932,7 +949,11 @@ async function requestRide(body) {
     dropoff_lng: body.dropoff.lng != null ? Number(body.dropoff.lng) : null,
     dropoff_level: dLU.level,
     dropoff_unit: dLU.unit,
-    vehicle_tier: tier,
+    // Multi-Service: the selected service list is stored in vehicle_tier
+    // as comma-joined keys (no separate services column exists yet) —
+    // the fare is the lowest of the selected services, so a driver
+    // accepting the ride sees the list and the lowest fare.
+    vehicle_tier: keys.join(','),
     fare_cents: quote.fareCents,
     card_fee_cents: quote.cardFeeCents,
     total_cents: quote.totalCents,
@@ -955,6 +976,8 @@ async function requestRide(body) {
   return {
     rideId: created.id,
     rideNumber: rideNumber(rank),
+    services: keys,
+    serviceLabel: keys.map((k) => rideFare.RIDE_TIERS[k].label).join(' + '),
     fareCents: quote.fareCents,
     cardFeeCents: quote.cardFeeCents,
     totalCents: quote.totalCents,

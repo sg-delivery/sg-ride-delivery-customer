@@ -269,6 +269,7 @@ export default function RideBooking({ customer, onRideRequested }) {
       setConfirmation({
         rideNumber: data.rideNumber || '',
         serviceLabel: data.serviceLabel || '',
+        pricing: data.pricing || (anyMeteredSelected ? 'metered' : 'fixed'),
         fareCents: data.fareCents ?? totalCents,
         totalCents: data.totalCents ?? totalCents,
       })
@@ -304,7 +305,9 @@ export default function RideBooking({ customer, onRideRequested }) {
             )}
             <div className="flex justify-between">
               <span className="text-gray-500 text-sm">Fare</span>
-              <span className="font-bold">{fmtCents(confirmation.totalCents)}</span>
+              <span className="font-bold">
+                {confirmation.pricing === 'metered' ? 'Metered' : fmtCents(confirmation.totalCents)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 text-sm">Payment</span>
@@ -566,7 +569,7 @@ export default function RideBooking({ customer, onRideRequested }) {
           <div className="mt-4 space-y-1 text-sm">
             {quoteLoading && <div className="text-gray-500">Calculating fare…</div>}
             {quoteError && <div className="text-red-600">{quoteError}</div>}
-            {selectedQuote && (
+            {selectedQuote && !anyMeteredSelected && (
               <>
                 {multiService && selectedKeys.length > 1 && (
                   <div className="text-gray-500">
@@ -598,10 +601,22 @@ export default function RideBooking({ customer, onRideRequested }) {
                 </div>
               </>
             )}
-            {!selectedQuote && !quoteLoading && !quoteError && anyMeteredSelected && (
-              <div className="text-gray-500">
-                Metered — fare by meter. Metered taxi booking needs a small database update
-                before it can be booked, so pick a fixed-fare ride for now.
+            {!quoteLoading && !quoteError && anyMeteredSelected && (
+              <div className="space-y-1">
+                {quote?.distanceKm > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Distance</span>
+                    <span className="font-semibold">{quote.distanceKm.toFixed(1)} km</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Fare</span>
+                  <span className="font-semibold">Metered</span>
+                </div>
+                <div className="text-gray-500">
+                  Metered — fare by meter. The taxi meter decides the final fare; nothing is
+                  charged until the trip ends.
+                </div>
               </div>
             )}
             {!selectedQuote && !quoteLoading && !quoteError && !anyMeteredSelected && (
@@ -616,15 +631,15 @@ export default function RideBooking({ customer, onRideRequested }) {
           )}
           <button
             type="submit"
-            disabled={busy || !selectedQuote || anyMeteredSelected}
+            disabled={busy || (!selectedQuote && !anyMeteredSelected)}
             className="mt-4 w-full rounded-lg bg-blue-600 py-3.5 text-base font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {busy
               ? 'Requesting…'
-              : selectedQuote && !anyMeteredSelected
-                ? `Request ride · ${fmtCents(totalCents)}`
-                : anyMeteredSelected
-                  ? 'Metered — booking not available yet'
+              : anyMeteredSelected
+                ? 'Request ride · Metered'
+                : selectedQuote
+                  ? `Request ride · ${fmtCents(totalCents)}`
                   : 'Request ride'}
           </button>
         </div>

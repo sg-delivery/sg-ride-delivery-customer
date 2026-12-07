@@ -200,7 +200,7 @@ export default function Rides() {
                 <div className="mt-3 space-y-1 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-500">Ride fare</span>
-                    <span>{fmtCents(rideFareCents(r))}</span>
+                    <span>{r.pricing === 'metered' ? 'Metered' : fmtCents(rideFareCents(r))}</span>
                   </div>
                   {r.paymentMethod === 'Card' && r.cardFeeCents > 0 && r.status !== 'cancelled' && (
                     <div className="flex justify-between">
@@ -213,7 +213,9 @@ export default function Rides() {
                     <span>
                       {r.status === 'cancelled'
                         ? fmtCents(0)
-                        : fmtCents((r.totalCents ?? r.fareCents) || 0)}
+                        : r.pricing === 'metered'
+                          ? 'Metered'
+                          : fmtCents((r.totalCents ?? r.fareCents) || 0)}
                     </span>
                   </div>
                 </div>

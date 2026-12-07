@@ -852,6 +852,7 @@ function shapeRide(row, rank) {
     dropoffLat: row.dropoff_lat,
     dropoffLng: row.dropoff_lng,
     tier: row.vehicle_tier,
+    pricing: row.pricing || (row.fare_cents == null ? 'metered' : 'fixed'),
     fareCents: row.fare_cents,
     cardFeeCents: row.card_fee_cents || 0,
     totalCents: row.total_cents,
@@ -905,24 +906,24 @@ async function requestRide(body) {
   if (!keys.length || keys.some((k) => !k || !rideFare.RIDE_TIERS[k])) {
     err('Please choose a ride service.');
   }
-  // Metered taxis cannot be booked yet: ride_orders has no way to store
-  // a metered fare (fare_cents is NOT NULL, and there is no pricing
-  // column). The metered services still list with a "Metered" price, but
-  // requesting one is refused with a plain message until the columns
-  // exist (see the 2026-12-07 handover note for the SQL).
-  if (keys.some((k) => rideFare.RIDE_TIERS[k].pricing === 'metered')) {
-    err('Metered taxi booking is not available yet — it needs a small database update. Please pick a fixed-fare ride for now.');
-  }
+  // Metered taxis have no fixed fare: if any selected service is
+  // metered, the ride is metered (fare by the taxi meter). The fare
+  // columns are nullable and pricing='metered' (SQL run 2026-12-07,
+  // approved by Jayson). Card is not charged at request time anyway,
+  // so the card fee is 0 until the trip ends.
+  const isMetered = keys.some((k) => rideFare.RIDE_TIERS[k].pricing === 'metered');
   if (!['Cash', 'Card'].includes(body.paymentMethod)) err('Please choose Cash or Card.');
   // Multi-Service: the fare is the LOWEST among the selected services.
+  // Metered quotes have fareCents null and sort last, so they never
+  // become the effective fixed quote.
   const quotes = keys.map((k) => rideFare.computeRideQuote({
     pickup: body.pickup,
     dropoff: body.dropoff,
     tier: k,
     paymentMethod: body.paymentMethod,
   }));
-  quotes.sort((a, b) => a.fareCents - b.fareCents);
-  const quote = quotes[0];
+  quotes.sort((a, b) => (a.fareCents ?? Infinity) - (b.fareCents ?? Infinity));
+  const quote = isMetered ? quotes.find((q) => q.metered) || quotes[0] : quotes[0];
   // Card rides are NOT charged at request time: there is no driver and no
   // trip yet. Card is recorded as the payment method (with the same
   // 2.8% + $0.50 fee shown in the quote); no card details are collected
@@ -954,9 +955,10 @@ async function requestRide(body) {
     // the fare is the lowest of the selected services, so a driver
     // accepting the ride sees the list and the lowest fare.
     vehicle_tier: keys.join(','),
-    fare_cents: quote.fareCents,
-    card_fee_cents: quote.cardFeeCents,
-    total_cents: quote.totalCents,
+    fare_cents: isMetered ? null : quote.fareCents,
+    card_fee_cents: isMetered ? 0 : quote.cardFeeCents,
+    total_cents: isMetered ? null : quote.totalCents,
+    pricing: isMetered ? 'metered' : 'fixed',
     distance_km: quote.distanceKm,
     estimated: quote.estimated,
     payment_method: body.paymentMethod,
@@ -978,6 +980,7 @@ async function requestRide(body) {
     rideNumber: rideNumber(rank),
     services: keys,
     serviceLabel: keys.map((k) => rideFare.RIDE_TIERS[k].label).join(' + '),
+    pricing: isMetered ? 'metered' : 'fixed',
     fareCents: quote.fareCents,
     cardFeeCents: quote.cardFeeCents,
     totalCents: quote.totalCents,

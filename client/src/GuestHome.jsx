@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Guest home — Grab-style pre-login home screen for SG Delivery.
 // Shown ONLY while signed out (App.jsx routes signed-out users here first).
-// Layout follows the Grab home reference (header + search bar, service
+// Layout follows the Grab home reference (header, service
 // tile, welcome banner, service card, big Sign Up / Log In buttons) but
 // in OUR colours (navy #071426, gold #e6b93d, orange #ff6b35) and with only
 // the service we actually offer: Delivery. No promos, discounts
@@ -34,15 +34,6 @@ function ParcelIcon() {
   )
 }
 
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" stroke="#6b7280" strokeWidth="2" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="M21 21 L16.5 16.5" />
-    </svg>
-  )
-}
-
 function PersonIcon() {
   return (
     <svg viewBox="0 0 24 24" className="w-7 h-7" fill="#e6b93d" aria-hidden="true">
@@ -56,7 +47,7 @@ export default function GuestHome({ onGoSignup, onGoLogin, notice }) {
   return (
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col items-center">
       <div className="w-full max-w-md bg-white flex flex-col min-h-[100dvh]">
-        {/* Navy header: wordmark, search bar, profile icon */}
+        {/* Navy header: wordmark and profile icon */}
         <header className="shrink-0 px-4 pt-4 pb-5" style={{ backgroundColor: '#071426' }}>
           <div className="flex items-center justify-between gap-3">
             <div className="text-xl font-extrabold tracking-wide" style={{ color: '#e6b93d' }}>
@@ -72,14 +63,6 @@ export default function GuestHome({ onGoSignup, onGoLogin, notice }) {
               <PersonIcon />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={onGoSignup}
-            className="mt-4 w-full flex items-center gap-2 rounded-full bg-white px-4 py-3 text-left"
-          >
-            <SearchIcon />
-            <span className="text-base text-gray-500">Search places</span>
-          </button>
         </header>
 
         <main className="flex-1 px-4 py-4 space-y-5 pb-6">

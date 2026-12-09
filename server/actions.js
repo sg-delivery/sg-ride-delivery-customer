@@ -115,6 +115,23 @@ function shapeOrder(row, rank, driverLoc) {
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
   const cardFeeCents = isCard && priceCents != null && fareCents != null ? Math.max(0, priceCents - fareCents) : 0;
+  // ERP pass-through (columns added by supabase-schema-delivery-erp.sql).
+  // That SQL has NOT run yet in the live database, and listCustomerOrders
+  // selects '*' so a missing column simply means the row has no such
+  // field — default to [] / 0 and never let it break My Orders. ERP is
+  // on top of fare_cents, 100% to the driver, never part of the fare split.
+  let erpCharges = [];
+  const erpRaw = row.erp_charges;
+  if (Array.isArray(erpRaw)) erpCharges = erpRaw;
+  else if (typeof erpRaw === 'string' && erpRaw) {
+    try {
+      const parsed = JSON.parse(erpRaw);
+      if (Array.isArray(parsed)) erpCharges = parsed;
+    } catch (e) { /* malformed ERP payload: treat as no charges */ }
+  }
+  const erpTotalCents = row.erp_total_cents != null
+    ? Math.max(0, Math.round(Number(row.erp_total_cents) || 0))
+    : erpCharges.reduce((sum, c) => sum + Math.max(0, Math.round(Number((c && c.amount_cents) || 0))), 0);
   return {
     id: row.id,
     sgId: rank,
@@ -136,6 +153,9 @@ function shapeOrder(row, rank, driverLoc) {
     fareCents,
     cardFeeCents,
     totalCents: priceCents,
+    // ERP pass-through, on top of the fare (see shapeOrder header note).
+    erpCharges,
+    erpTotalCents,
     price: row.price,
     paymentMethod: row.payment_method,
     paymentGateway: row.payment_gateway,
@@ -622,6 +642,11 @@ function driverLocationUuid(driverId) {
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
+  // select '*' on purpose: the ERP columns (erp_charges, erp_total_cents)
+  // do not exist yet in the live database (ERP SQL not run), so an
+  // explicit select naming them would fail the whole query. With '*'
+  // they simply arrive once the SQL runs, and shapeOrder defaults them
+  // to [] / 0 until then.
   const rows = await sb.get('delivery_orders', {
     select: '*',
     customer_id: `eq.${customer.id}`,

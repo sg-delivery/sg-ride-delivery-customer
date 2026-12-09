@@ -53,6 +53,37 @@ function vehicleLabel(key) {
   return VEHICLES.find((v) => v.key === key)?.label || key || '—'
 }
 
+// Route points for an order (pickup → stops → drop-off), shared by the
+// card map and the full tracking view.
+function routePointsFor(o) {
+  return [
+    o.pickupLat !== null && o.pickupLat !== undefined
+      ? { lat: o.pickupLat, lng: o.pickupLng, label: o.pickupAddress, kind: 'pickup' }
+      : null,
+    ...(o.stops || []).map((s) =>
+      s && s.lat !== null && s.lat !== undefined
+        ? { lat: s.lat, lng: s.lng, label: s.address || '', kind: 'stop' }
+        : null,
+    ),
+    o.dropoffLat !== null && o.dropoffLat !== undefined
+      ? { lat: o.dropoffLat, lng: o.dropoffLng, label: o.dropoffAddress, kind: 'dropoff' }
+      : null,
+  ].filter(Boolean)
+}
+
+// The stop the driver is heading to next: pickup while accepted/arrived,
+// drop-off once picked up. Drives the dashed driver→target line in RouteMap.
+function nextTargetFor(o) {
+  if (o.status === 'picked_up') {
+    return o.dropoffLat !== null && o.dropoffLat !== undefined
+      ? { lat: o.dropoffLat, lng: o.dropoffLng, label: o.dropoffAddress }
+      : null
+  }
+  return o.pickupLat !== null && o.pickupLat !== undefined
+    ? { lat: o.pickupLat, lng: o.pickupLng, label: o.pickupAddress }
+    : null
+}
+
 export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
@@ -60,32 +91,72 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
   const [notice, setNotice] = useState('')
   const [expandedChat, setExpandedChat] = useState(null) // sg numeric id
   const [cancelling, setCancelling] = useState(null)
+  const [trackingSg, setTrackingSg] = useState(null) // sgNumber of the order open in the full tracking view
+  const retriedRef = useRef(false) // cold-start retry (below) runs at most once
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     try {
       const data = await listCustomerOrders(getToken(), 50)
       const raw = Array.isArray(data.orders) ? data.orders : Array.isArray(data) ? data : []
-      setOrders(raw.map(normOrder).filter(Boolean))
+      const mapped = raw.map(normOrder).filter(Boolean)
+      setOrders(mapped)
       setError('')
+      return mapped
     } catch (err) {
       setError(err.message)
+      throw err
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    load()
+    let cancelled = false
+    // First load, with one retry: on the Render free tier the first call
+    // after a cold start can come back empty (or time out) after ~90s,
+    // while an immediate retry answers in seconds. A blank screen with no
+    // retry looked like "no orders". Retry once, on empty or on error.
+    const firstLoad = async () => {
+      try {
+        const got = await load()
+        if (!cancelled && got.length === 0 && !retriedRef.current) {
+          retriedRef.current = true
+          await new Promise((r) => setTimeout(r, 1500))
+          if (!cancelled) await load(true).catch(() => {})
+        }
+      } catch {
+        if (!cancelled && !retriedRef.current) {
+          retriedRef.current = true
+          await new Promise((r) => setTimeout(r, 2000))
+          if (!cancelled) await load(true).catch(() => {})
+        }
+      }
+    }
+    firstLoad()
+    return () => {
+      cancelled = true
+    }
   }, [load])
 
   // Poll for updates while any order is active.
   const hasActive = orders.some((o) => ACTIVE_STATUSES.includes(o.status))
   useEffect(() => {
     if (!hasActive) return
-    const t = setInterval(() => load(true), 15000)
+    const t = setInterval(() => load(true).catch(() => {}), 15000)
     return () => clearInterval(t)
   }, [hasActive, load])
+
+  // Faster polling while the full tracking view is open, so the driver
+  // pin moves instead of jumping every 15s. List polling above keeps
+  // running at 15s; this is an extra 5s poll for the open tracking view.
+  useEffect(() => {
+    if (!trackingSg) return
+    const t = setInterval(() => load(true).catch(() => {}), 5000)
+    return () => clearInterval(t)
+  }, [trackingSg, load])
+
+  const trackingOrder = trackingSg ? orders.find((o) => o.sgNumber === trackingSg) || null : null
 
   const cancel = async (order) => {
     const numericId = Number((order.sgNumber || '').replace('SG-', ''))
@@ -140,7 +211,19 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
           {notice}
         </div>
       )}
-      {loading && orders.length === 0 && <div className="text-gray-500 text-sm">Loading your orders…</div>}
+      {loading && orders.length === 0 && (
+        <div className="space-y-4" aria-busy="true" aria-label="Loading your orders">
+          {[0, 1].map((i) => (
+            <div key={i} className="rounded-2xl bg-white border border-gray-200 p-4 animate-pulse">
+              <div className="h-4 w-24 bg-gray-200 rounded" />
+              <div className="h-3 w-40 bg-gray-100 rounded mt-2" />
+              <div className="h-24 bg-gray-100 rounded-xl mt-3" />
+              <div className="h-3 w-32 bg-gray-100 rounded mt-3" />
+            </div>
+          ))}
+          <div className="text-gray-500 text-sm text-center">Loading your orders…</div>
+        </div>
+      )}
       {!loading && orders.length === 0 && (
         <div className="rounded-2xl bg-white border border-gray-200 p-6 text-center text-sm text-gray-500">
           You have no orders yet. Book your first delivery from the Book tab.
@@ -207,6 +290,20 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                 {o.scheduledAt && <span>Scheduled: {formatDateTime(o.scheduledAt)}</span>}
               </div>
 
+              {/* Waiting for a driver: searching orders have no driver yet,
+                  so the driver box above never renders — show the waiting
+                  state explicitly instead of a bare map. */}
+              {isActive && !o.driverName && (
+                <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm">
+                  {trackingLine && (
+                    <div className="font-semibold text-orange-700">{trackingLine}</div>
+                  )}
+                  <div className="text-xs text-gray-500 mt-1">
+                    Waiting for a driver… We&apos;ll show your driver&apos;s live location here as soon as one is assigned.
+                  </div>
+                </div>
+              )}
+
               {o.driverName && (
                 <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm">
                   <div className="font-semibold">Driver: {o.driverName}</div>
@@ -228,23 +325,19 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                 </div>
               )}
 
-              {/* Route map + live driver position while in progress */}
+              {/* Route map + live driver position while in progress.
+                  Tap the map (or Track driver below) for the full tracking view. */}
               {(o.pickupLat !== null || o.dropoffLat !== null) && (
-                <div className="mt-3">
+                <div
+                  className="mt-3"
+                  onClick={() => {
+                    if (isActive && o.status !== 'searching') setTrackingSg(o.sgNumber)
+                  }}
+                  role={isActive && o.status !== 'searching' ? 'button' : undefined}
+                  title={isActive && o.status !== 'searching' ? 'Tap to open live tracking' : undefined}
+                >
                   <RouteMap
-                    points={[
-                      o.pickupLat !== null
-                        ? { lat: o.pickupLat, lng: o.pickupLng, label: o.pickupAddress, kind: 'pickup' }
-                        : null,
-                      ...(o.stops || []).map((s) =>
-                        s && s.lat !== null && s.lat !== undefined
-                          ? { lat: s.lat, lng: s.lng, label: s.address || '', kind: 'stop' }
-                          : null,
-                      ),
-                      o.dropoffLat !== null
-                        ? { lat: o.dropoffLat, lng: o.dropoffLng, label: o.dropoffAddress, kind: 'dropoff' }
-                        : null,
-                    ].filter(Boolean)}
+                    points={routePointsFor(o)}
                     driverPos={
                       isActive && hasDriverPos
                         ? { lat: o.driverLat, lng: o.driverLng }
@@ -252,6 +345,7 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                     }
                     driverStale={driverStale}
                     driverUpdatedLabel={driverLabel}
+                    nextTarget={isActive ? nextTargetFor(o) : null}
                     height={180}
                   />
                 </div>
@@ -275,7 +369,11 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                 </div>
               )}
 
-              {/* Fare breakdown */}
+              {/* Fare breakdown — ERP is a pass-through on top of the fare:
+                  100% to the driver, never part of the fare split. Cash:
+                  fare + ERP is paid in cash on delivery. Card: the fare
+                  was already charged at booking, so ERP is an extra amount
+                  due on delivery (cash) — never a second card charge. */}
               <div className="mt-3 space-y-0.5 text-sm border-t border-gray-100 pt-3">
                 <div className="flex justify-between">
                   <span className="text-gray-500">Delivery fare</span>
@@ -287,14 +385,53 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                     <span>{fmtCents(o.cardFeeCents)}</span>
                   </div>
                 )}
+                {(o.erpTotalCents || 0) > 0 && (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">
+                        ERP
+                        {(o.erpCharges || []).map((c) => c.gantry_name).filter(Boolean).length > 0
+                          ? ` (${[...new Set((o.erpCharges || []).map((c) => c.gantry_name).filter(Boolean))].join(', ')})`
+                          : ''}
+                      </span>
+                      <span>+{fmtCents(o.erpTotalCents)}</span>
+                    </div>
+                    {(o.erpCharges || []).map((c, i) => (
+                      <div key={i} className="flex justify-between text-xs text-gray-500 pl-3">
+                        <span>
+                          {c.gantry_name || 'ERP gantry'}
+                          {c.crossed_at ? ` · ${formatDateTime(c.crossed_at)}` : ''}
+                        </span>
+                        <span>{fmtCents(c.amount_cents)}</span>
+                      </div>
+                    ))}
+                  </>
+                )}
                 <div className="flex justify-between font-semibold">
-                  <span>Total paid</span>
                   <span>
-                    {o.price !== null && o.price !== undefined
-                      ? fmtDollars(o.price)
-                      : fmtCents(o.fareCents + (o.cardFeeCents || 0))}
+                    {(o.erpTotalCents || 0) > 0 && o.paymentMethod !== 'Card'
+                      ? 'Total due on delivery'
+                      : 'Total paid'}
+                  </span>
+                  <span>
+                    {o.paymentMethod === 'Card'
+                      ? o.price !== null && o.price !== undefined
+                        ? fmtDollars(o.price)
+                        : fmtCents(o.fareCents + (o.cardFeeCents || 0))
+                      : fmtCents(o.fareCents + (o.erpTotalCents || 0))}
                   </span>
                 </div>
+                {(o.erpTotalCents || 0) > 0 && o.paymentMethod !== 'Card' && (
+                  <div className="text-xs text-gray-600 pt-1">
+                    Pay {fmtCents(o.fareCents + o.erpTotalCents)} in cash on delivery (fare{' '}
+                    {fmtCents(o.fareCents)} + ERP {fmtCents(o.erpTotalCents)}).
+                  </div>
+                )}
+                {(o.erpTotalCents || 0) > 0 && o.paymentMethod === 'Card' && (
+                  <div className="text-xs text-gray-600 pt-1">
+                    Fare paid by card; ERP {fmtCents(o.erpTotalCents)} due on delivery (cash).
+                  </div>
+                )}
                 {o.paymentMethod === 'Card' && (
                   <div className="text-xs text-gray-500 pt-1">
                     {o.cardBrand ? `Card · ${o.cardBrand}` : 'Card'}
@@ -321,6 +458,15 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                 >
                   Book again
                 </button>
+                {isActive && o.status !== 'searching' && (
+                  <button
+                    type="button"
+                    onClick={() => setTrackingSg(o.sgNumber)}
+                    className="rounded-lg bg-brand-600 text-white px-3 py-2 text-sm font-semibold"
+                  >
+                    Track driver
+                  </button>
+                )}
                 {ACTIVE_STATUSES.includes(o.status) && o.status !== 'picked_up' && (
                   <button
                     type="button"
@@ -353,6 +499,125 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
           </article>
           )
         })}
+      </div>
+
+      {trackingOrder && (
+        <TrackingView order={trackingOrder} onClose={() => setTrackingSg(null)} />
+      )}
+    </div>
+  )
+}
+
+// Full-screen live tracking for one active order: a large map with the
+// moving driver pin and a dashed line to its next stop, the status and
+// freshness lines, and the fare/ERP summary. The parent polls at 5s
+// while this view is open.
+function TrackingView({ order: o, onClose }) {
+  const hasDriverPos = o.driverLat !== null && o.driverLat !== undefined
+  const trackingLine = trackingLineFor(o.status)
+  const freshnessLine = hasDriverPos ? driverUpdatedLine(o.driverLocUpdatedAt) : null
+  const driverStale = hasDriverPos ? isDriverStale(o.driverLocUpdatedAt) : false
+  const driverLabel = hasDriverPos ? driverFreshnessLabel(o.driverLocUpdatedAt) : null
+  const erpTotal = o.erpTotalCents || 0
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-50 bg-white flex flex-col">
+      <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-bold">
+            {o.sgNumber} · Live tracking
+          </div>
+          {trackingLine && (
+            <div className="text-sm font-semibold text-orange-700 mt-0.5">{trackingLine}</div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 shrink-0"
+        >
+          Close
+        </button>
+      </div>
+
+      <div className="px-4 pb-2 text-sm">
+        {o.driverName ? (
+          <div>
+            Driver: <span className="font-semibold">{o.driverName}</span>
+            {[o.driverVehicle, o.driverPlate].filter(Boolean).length > 0
+              ? ` · ${[o.driverVehicle, o.driverPlate].filter(Boolean).join(' · ')}`
+              : ''}
+            {o.driverPhone ? ` · ${o.driverPhone}` : ''}
+          </div>
+        ) : (
+          <div className="text-gray-600">Waiting for a driver…</div>
+        )}
+        {hasDriverPos && freshnessLine && (
+          <div className="text-xs text-gray-500 mt-1">{freshnessLine}</div>
+        )}
+        {!hasDriverPos && o.driverName && (
+          <div className="text-xs text-gray-500 mt-1">
+            Live tracking will appear once the driver starts sharing their location.
+          </div>
+        )}
+        <div className="text-xs text-gray-500 mt-1">
+          Refreshing every 5 seconds while tracking is open.
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 px-4">
+        <RouteMap
+          points={routePointsFor(o)}
+          driverPos={hasDriverPos ? { lat: o.driverLat, lng: o.driverLng } : null}
+          driverStale={driverStale}
+          driverUpdatedLabel={driverLabel}
+          nextTarget={nextTargetFor(o)}
+          height="100%"
+        />
+      </div>
+
+      <div className="px-4 py-3 text-sm border-t border-gray-100 space-y-0.5">
+        <div className="flex justify-between">
+          <span className="text-gray-500">Delivery fare</span>
+          <span>{fmtCents(o.fareCents)}</span>
+        </div>
+        {erpTotal > 0 && (
+          <div className="flex justify-between">
+            <span className="text-gray-500">ERP</span>
+            <span>+{fmtCents(erpTotal)}</span>
+          </div>
+        )}
+        <div className="flex justify-between font-semibold">
+          <span>
+            {erpTotal > 0 && o.paymentMethod !== 'Card' ? 'Total due on delivery' : 'Total paid'}
+          </span>
+          <span>
+            {o.paymentMethod === 'Card'
+              ? o.price !== null && o.price !== undefined
+                ? fmtDollars(o.price)
+                : fmtCents(o.fareCents + (o.cardFeeCents || 0))
+              : fmtCents(o.fareCents + erpTotal)}
+          </span>
+        </div>
+        {erpTotal > 0 && o.paymentMethod !== 'Card' && (
+          <div className="text-xs text-gray-600 pt-1">
+            Pay {fmtCents(o.fareCents + erpTotal)} in cash on delivery (fare{' '}
+            {fmtCents(o.fareCents)} + ERP {fmtCents(erpTotal)}).
+          </div>
+        )}
+        {erpTotal > 0 && o.paymentMethod === 'Card' && (
+          <div className="text-xs text-gray-600 pt-1">
+            Fare paid by card; ERP {fmtCents(erpTotal)} due on delivery (cash).
+          </div>
+        )}
       </div>
     </div>
   )

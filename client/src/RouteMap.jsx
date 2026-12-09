@@ -7,6 +7,16 @@ import L from 'leaflet'
 // driverStale: true when the driver position is older than 2 minutes —
 // the dot renders dimmed/grey and the popup says when it was last seen.
 // driverUpdatedLabel: short freshness label, e.g. 'just now' / '3 min ago'.
+// nextTarget: {lat, lng} | null — the stop the driver is heading to next
+// (pickup while accepted/arrived, drop-off while picked_up); a dashed
+// blue line is drawn from the driver dot to it.
+//
+// Fit behaviour: the parent rebuilds the points array on every render, so
+// fitting on every effect run yanks zoom/centre back on each poll. The
+// view is fitted only when the stop set actually changes (compared by
+// value, not by array identity — first mount included). On driver
+// updates the marker just moves; the map pans only if the driver leaves
+// the visible viewport, and never resets the zoom.
 
 const KIND_COLORS = {
   pickup: '#16a34a',
@@ -41,10 +51,12 @@ function driverIcon(stale) {
   })
 }
 
-export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, height = 220 }) {
+export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, nextTarget = null, height = 220 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  // Value key of the last stop set the view was fitted to. Null = never fitted.
+  const fittedKeyRef = useRef(null)
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -76,10 +88,6 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
     if (!map || !layer) return
     layer.clearLayers()
     const valid = points.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng))
-    if (valid.length === 0) {
-      map.setView([1.3521, 103.8198], 11)
-      return
-    }
     const latlngs = valid.map((p) => [p.lat, p.lng])
     valid.forEach((p, i) => {
       L.marker([p.lat, p.lng], { icon: pinIcon(i + 1, p.kind || 'stop') })
@@ -89,7 +97,9 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
     if (latlngs.length > 1) {
       L.polyline(latlngs, { color: '#f97316', weight: 4, opacity: 0.85 }).addTo(layer)
     }
-    if (driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)) {
+    const driverValid = driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)
+    const targetValid = nextTarget && Number.isFinite(nextTarget.lat) && Number.isFinite(nextTarget.lng)
+    if (driverValid) {
       L.marker([driverPos.lat, driverPos.lng], { icon: driverIcon(driverStale) })
         .bindPopup(
           driverStale && driverUpdatedLabel
@@ -97,10 +107,36 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
             : 'Your driver',
         )
         .addTo(layer)
-      latlngs.push([driverPos.lat, driverPos.lng])
+      if (targetValid) {
+        // Dashed line from the driver dot to the stop they are heading to.
+        L.polyline(
+          [
+            [driverPos.lat, driverPos.lng],
+            [nextTarget.lat, nextTarget.lng],
+          ],
+          { color: '#2563eb', weight: 3, opacity: 0.8, dashArray: '6 6' },
+        ).addTo(layer)
+      }
     }
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [24, 24] })
-  }, [points, driverPos, driverStale, driverUpdatedLabel])
+    // Fit only when the stop set changed (value-compared, not by array
+    // identity). Driver-only updates move the marker; pan only if the
+    // driver has left the viewport, and never touch the zoom.
+    const stopsKey = valid.map((p) => `${p.lat},${p.lng},${p.kind || ''}`).join('|')
+    const boundsPoints = [...latlngs]
+    if (driverValid) boundsPoints.push([driverPos.lat, driverPos.lng])
+    if (targetValid) boundsPoints.push([nextTarget.lat, nextTarget.lng])
+    if (fittedKeyRef.current !== stopsKey) {
+      fittedKeyRef.current = stopsKey
+      if (boundsPoints.length > 0) {
+        map.fitBounds(L.latLngBounds(boundsPoints), { padding: [24, 24] })
+      } else {
+        map.setView([1.3521, 103.8198], 11)
+      }
+    } else if (driverValid) {
+      const driverLatLng = L.latLng(driverPos.lat, driverPos.lng)
+      if (!map.getBounds().contains(driverLatLng)) map.panTo(driverLatLng)
+    }
+  }, [points, driverPos, driverStale, driverUpdatedLabel, nextTarget])
 
   return (
     <div

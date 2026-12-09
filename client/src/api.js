@@ -90,6 +90,22 @@ export function normOrder(o) {
   }
   const lat = o.driver_lat ?? o.driverLat ?? o.driver?.lat ?? null
   const lng = o.driver_lng ?? o.driverLng ?? o.driver?.lng ?? null
+  // ERP pass-through (erp_charges / erp_total_cents). The ERP SQL has not
+  // run yet, so these fields are usually absent — default to [] / 0 and
+  // never let a missing or malformed payload break the order card.
+  let erpCharges = o.erp_charges ?? o.erpCharges ?? []
+  if (typeof erpCharges === 'string' && erpCharges) {
+    try {
+      const parsed = JSON.parse(erpCharges)
+      erpCharges = Array.isArray(parsed) ? parsed : []
+    } catch {
+      erpCharges = []
+    }
+  }
+  if (!Array.isArray(erpCharges)) erpCharges = []
+  const erpTotalCents =
+    o.erp_total_cents ?? o.erpTotalCents ??
+    erpCharges.reduce((sum, c) => sum + Math.max(0, Math.round(Number((c && c.amount_cents) || 0))), 0)
   return {
     raw: o,
     id: o.id,
@@ -112,6 +128,8 @@ export function normOrder(o) {
     fareCents,
     price,
     cardFeeCents,
+    erpCharges,
+    erpTotalCents,
     paymentMethod: o.payment_method ?? o.paymentMethod ?? '',
     paymentReference: o.payment_reference ?? o.paymentReference ?? '',
     paymentGateway: o.payment_gateway ?? o.paymentGateway ?? '',

@@ -10,7 +10,7 @@
 // screen; nothing here books, searches or signs anyone in.
 // ---------------------------------------------------------------------------
 
-import GoRideButton from './GoRideButton'
+import ServiceTiles from './ServiceTiles'
 
 const DELIVERY_VEHICLES = [
   'Courier',
@@ -74,22 +74,10 @@ export default function GuestHome({ onGoSignup, onGoLogin, notice }) {
             </div>
           )}
 
-          {/* Service tile — the one service we offer */}
-          <div className="grid grid-cols-1 gap-3">
-            <button
-              type="button"
-              onClick={onGoSignup}
-              className="rounded-2xl bg-[#eef4fb] px-3 py-4 flex flex-col items-center gap-1"
-            >
-              <ParcelIcon />
-              <span className="text-base font-bold text-gray-900">Delivery</span>
-              <span className="text-xs text-gray-500">SG Delivery</span>
-            </button>
-          </div>
-
-          {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
-              Visible without logging in. */}
-          <GoRideButton className="w-full" />
+          {/* Service tiles side by side — Delivery and GoRide. Delivery
+              goes to sign-up (you sign in to book); GoRide links out to
+              GoRide SG on Google Play. Visible without logging in. */}
+          <ServiceTiles onDelivery={onGoSignup} />
 
           {/* Welcome banner */}
           <div className="rounded-2xl overflow-hidden border border-gray-200">

@@ -10,6 +10,8 @@
 // screen; nothing here books, searches or signs anyone in.
 // ---------------------------------------------------------------------------
 
+import GoRideButton from './GoRideButton'
+
 const DELIVERY_VEHICLES = [
   'Courier',
   'Car',
@@ -84,6 +86,10 @@ export default function GuestHome({ onGoSignup, onGoLogin, notice }) {
               <span className="text-xs text-gray-500">SG Delivery</span>
             </button>
           </div>
+
+          {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
+              Visible without logging in. */}
+          <GoRideButton className="w-full" />
 
           {/* Welcome banner */}
           <div className="rounded-2xl overflow-hidden border border-gray-200">

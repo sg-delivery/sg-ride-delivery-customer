@@ -7,11 +7,13 @@ const path = require('path');
 const fs = require('fs');
 const { ACTIONS, _test } = require('./actions');
 const sb = require('./supabase');
+const { registerWhatsAppRoutes } = require('./whatsapp');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
+registerWhatsAppRoutes(app);
 
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'sg-delivery-customer' }));
 

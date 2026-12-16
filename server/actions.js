@@ -489,6 +489,42 @@ async function createOrder(body) {
   };
 }
 
+
+// WhatsApp booking: same row builder/quote as app bookings, cash only.
+// Customer matched by phone when an app account exists; otherwise the
+// order carries the WhatsApp sender details with customer_id null.
+async function createWhatsAppOrder(fields) {
+  validateBookingFields({ ...fields, paymentMethod: 'Cash' });
+  const senderPhone = auth.normalizePhone(fields.senderPhone);
+  const local = senderPhone.startsWith('65') && senderPhone.length === 10 ? senderPhone.slice(2) : senderPhone;
+  let customer = null;
+  try {
+    const rows = await sb.get('delivery_customers', {
+      select: 'id,name,phone,email',
+      or: `(phone.eq.${local},phone.eq.65${local},phone.eq.+65${local})`,
+      limit: '1',
+    });
+    customer = rows && rows[0] ? rows[0] : null;
+  } catch (e) { customer = null; }
+  if (!customer) customer = { id: null, name: fields.senderName, phone: local };
+  const quote = fare.computeQuote({
+    pickup: fields.pickup, dropoff: fields.dropoff,
+    vehicle: fields.vehicle, speed: 'regular', paymentMethod: 'Cash',
+  });
+  const row = buildOrderRow({
+    customer,
+    fields: { ...fields, paymentMethod: 'Cash' },
+    quote,
+    payment: { gateway: null, reference: null, status: null, brand: null, last4: null },
+  });
+  const { order, rank } = await insertOrderAndRank(row);
+  return {
+    orderId: order.id, sgId: rank, sgNumber: sgNumber(rank),
+    fareCents: quote.fareCents, totalCents: quote.totalCents,
+    distanceKm: quote.distanceKm, status: 'searching',
+  };
+}
+
 // ============================ HitPay ============================
 
 async function getPaymentGatewayStatus() {
@@ -1088,7 +1124,7 @@ const ACTIONS = {
   setAiAdminReplies,
 };
 
-module.exports = { ACTIONS };
+module.exports = { ACTIONS, createWhatsAppOrder };
 
 // Test-only exports (pure helpers, no I/O): freshness + vehicle labels,
 // HitPay credential precedence (env vars over the store).

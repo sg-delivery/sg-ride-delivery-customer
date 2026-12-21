@@ -1,7 +1,6 @@
-// All API actions — delivery (SPEC §5), plus the HitPay /
-// AI settings endpoints (SPEC §5 items 7 and 12). Every action is POST
-// /api/<camelCaseName> with a JSON body, returning {ok:true, ...} or
-// {ok:false, error:"..."}.
+// All 20 API actions (SPEC §5) + the HitPay / AI settings endpoints
+// (SPEC §5 items 7 and 12). Every action is POST /api/<camelCaseName> with
+// a JSON body, returning {ok:true, ...} or {ok:false, error:"..."}.
 const sb = require('./supabase');
 const store = require('./store');
 const auth = require('./auth');
@@ -125,23 +124,6 @@ async function shapeOrder(row, rank, driverLoc) {
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
   const cardFeeCents = isCard && priceCents != null && fareCents != null ? Math.max(0, priceCents - fareCents) : 0;
-  // ERP pass-through (columns added by supabase-schema-delivery-erp.sql).
-  // That SQL has NOT run yet in the live database, and listCustomerOrders
-  // selects '*' so a missing column simply means the row has no such
-  // field — default to [] / 0 and never let it break My Orders. ERP is
-  // on top of fare_cents, 100% to the driver, never part of the fare split.
-  let erpCharges = [];
-  const erpRaw = row.erp_charges;
-  if (Array.isArray(erpRaw)) erpCharges = erpRaw;
-  else if (typeof erpRaw === 'string' && erpRaw) {
-    try {
-      const parsed = JSON.parse(erpRaw);
-      if (Array.isArray(parsed)) erpCharges = parsed;
-    } catch (e) { /* malformed ERP payload: treat as no charges */ }
-  }
-  const erpTotalCents = row.erp_total_cents != null
-    ? Math.max(0, Math.round(Number(row.erp_total_cents) || 0))
-    : erpCharges.reduce((sum, c) => sum + Math.max(0, Math.round(Number((c && c.amount_cents) || 0))), 0);
   return {
     id: row.id,
     sgId: rank,
@@ -163,9 +145,6 @@ async function shapeOrder(row, rank, driverLoc) {
     fareCents,
     cardFeeCents,
     totalCents: priceCents,
-    // ERP pass-through, on top of the fare (see shapeOrder header note).
-    erpCharges,
-    erpTotalCents,
     price: row.price,
     paymentMethod: row.payment_method,
     paymentGateway: row.payment_gateway,
@@ -183,6 +162,12 @@ async function shapeOrder(row, rank, driverLoc) {
     driverPlate: row.driver_plate,
     driverLat: driverLoc ? driverLoc.lat : null,
     driverLng: driverLoc ? driverLoc.lng : null,
+    // ERP pass-through (columns added by supabase-schema-delivery-erp.sql,
+    // NOT run yet as of 2026-12-09). Tolerate them missing: defaults [] / 0
+    // so My Orders never breaks before the SQL runs. ERP is on top of the
+    // fare, 100% to the driver, never part of the fare split.
+    erpCharges: Array.isArray(row.erp_charges) ? row.erp_charges : [],
+    erpTotalCents: row.erp_total_cents != null ? row.erp_total_cents : 0,
     // When the driver's last shared location was recorded (ISO string).
     // The client shows this as "Driver location updated … ago" and dims
     // the map pin once it is stale; null when no location is on file.
@@ -265,32 +250,8 @@ async function insertOrderAndRank(row) {
   return { order: created, rank };
 }
 
-// HitPay credentials — EFFECTIVE pair, env vars first, store as fallback.
-// Render env vars HITPAY_API_KEY / HITPAY_SALT win over the in-app store
-// values (server/data/store.json lives on the server disk and is wiped on
-// every redeploy, so a key saved only in the store does not survive an
-// update). If either env var is set, the env pair is authoritative and
-// must be complete — a half-set env pair does NOT fall back to the store.
-// With both env vars absent, the store pair is used (both halves must be
-// present). Whitespace is trimmed. Never returns the salt to callers that
-// only need the key; the full pair is server-side only.
-function hitpayCredentials() {
-  const envKey = (process.env.HITPAY_API_KEY || '').trim();
-  const envSalt = (process.env.HITPAY_SALT || '').trim();
-  if (envKey || envSalt) {
-    return envKey && envSalt
-      ? { apiKey: envKey, salt: envSalt, source: 'env' }
-      : { apiKey: '', salt: '', source: 'none' };
-  }
-  const storeKey = String(store.get('hitpay_api_key') || '').trim();
-  const storeSalt = String(store.get('hitpay_salt') || '').trim();
-  if (storeKey && storeSalt) return { apiKey: storeKey, salt: storeSalt, source: 'store' };
-  return { apiKey: '', salt: '', source: 'none' };
-}
-
 function hitpayConnected() {
-  const c = hitpayCredentials();
-  return Boolean(c.apiKey && c.salt);
+  return Boolean(store.get('hitpay_api_key') && store.get('hitpay_salt'));
 }
 
 // ============================ Auth / account ============================
@@ -449,7 +410,14 @@ function validateBookingFields(body) {
   if (!body.pickup.address || !body.dropoff.address) err('Please enter a pickup and a drop-off address.');
   const stops = Array.isArray(body.stops) ? body.stops : [];
   if (stops.length > 3) err('You can add at most 3 stops.');
-  if (!['Cash', 'Card', 'Wallet'].includes(body.paymentMethod)) err('Please choose Cash, Card or Wallet.');
+  if (!['Cash', 'Card', 'Wallet', 'Supplier'].includes(body.paymentMethod)) err('Please choose Cash, Card or Wallet.');
+  // Pay by Supplier is only valid from a PayLater Book-delivery link
+  // carrying the one-time order token (minted by PayLater for a
+  // confirmed supplier order). No token, no Supplier payment.
+  if (body.paymentMethod === 'Supplier' &&
+      (!body.paylaterOrderId || !body.paylaterToken || String(body.paylaterToken).length < 20)) {
+    err('Pay by Supplier is only available from the PayLater Book delivery button.');
+  }
   if (body.scheduleType && !['now', 'later'].includes(body.scheduleType)) err('Please choose Pick-up now or Schedule for later.');
   if (body.scheduleType === 'later' && !body.scheduledAt) err('Please choose a scheduled pickup time.');
   return stops;
@@ -485,8 +453,38 @@ async function createOrder(body) {
       last4: number.slice(-4),
     };
   }
+  if (body.paymentMethod === 'Supplier') {
+    payment = { gateway: 'PayLater', reference: String(body.paylaterOrderId).slice(0, 80), status: 'supplier_payout', brand: null, last4: null };
+  }
   const row = buildOrderRow({ customer, fields: body, quote, payment });
   const { order, rank } = await insertOrderAndRank(row);
+  let supplierDeduct = null;
+  if (body.paymentMethod === 'Supplier') {
+    // Report the ACTUAL fare (server quote, not client-sent) to PayLater
+    // so it auto-deducts from the supplier payout. Idempotent there by
+    // SG order id. A failure never cancels the booking — supplier can
+    // still record the fare manually in PayLater.
+    try {
+      const base = (process.env.PAYLATER_URL || 'https://paylater-sg.onrender.com').replace(/\/$/, '');
+      const r = await fetch(base + '/api/liquor-orders/delivery-fare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: body.paylaterOrderId,
+          token: body.paylaterToken,
+          deliveryFare: Math.round(quote.totalCents) / 100,
+          sgOrderId: order.id,
+          sgNumber: sgNumber(rank),
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      supplierDeduct = r.ok
+        ? { recorded: true, duplicate: Boolean(j.duplicate), deliveryFare: j.deliveryFare, supplierPayout: j.supplierPayout }
+        : { recorded: false, error: j.error || ('PayLater returned ' + r.status) };
+    } catch (e) {
+      supplierDeduct = { recorded: false, error: e.message };
+    }
+  }
   return {
     orderId: order.id,
     sgId: rank,
@@ -496,42 +494,7 @@ async function createOrder(body) {
     totalCents: quote.totalCents,
     distanceKm: quote.distanceKm,
     status: 'searching',
-  };
-}
-
-
-// WhatsApp booking: same row builder/quote as app bookings, cash only.
-// Customer matched by phone when an app account exists; otherwise the
-// order carries the WhatsApp sender details with customer_id null.
-async function createWhatsAppOrder(fields) {
-  validateBookingFields({ ...fields, paymentMethod: 'Cash' });
-  const senderPhone = auth.normalizePhone(fields.senderPhone);
-  const local = senderPhone.startsWith('65') && senderPhone.length === 10 ? senderPhone.slice(2) : senderPhone;
-  let customer = null;
-  try {
-    const rows = await sb.get('delivery_customers', {
-      select: 'id,name,phone,email',
-      or: `(phone.eq.${local},phone.eq.65${local},phone.eq.+65${local})`,
-      limit: '1',
-    });
-    customer = rows && rows[0] ? rows[0] : null;
-  } catch (e) { customer = null; }
-  if (!customer) customer = { id: null, name: fields.senderName, phone: local };
-  const quote = fare.computeQuote({
-    pickup: fields.pickup, dropoff: fields.dropoff,
-    vehicle: fields.vehicle, speed: 'regular', paymentMethod: 'Cash',
-  });
-  const row = buildOrderRow({
-    customer,
-    fields: { ...fields, paymentMethod: 'Cash' },
-    quote,
-    payment: { gateway: null, reference: null, status: null, brand: null, last4: null },
-  });
-  const { order, rank } = await insertOrderAndRank(row);
-  return {
-    orderId: order.id, sgId: rank, sgNumber: sgNumber(rank),
-    fareCents: quote.fareCents, totalCents: quote.totalCents,
-    distanceKm: quote.distanceKm, status: 'searching',
+    supplierDeduct,
   };
 }
 
@@ -555,19 +518,18 @@ async function saveHitPayCredentials(body) {
 }
 
 async function getHitPaySettings() {
-  const creds = hitpayCredentials();
+  const key = store.get('hitpay_api_key') || '';
   return {
     hitpayConfigured: hitpayConnected(),
     hitpayConnected: hitpayConnected(),
-    keyHint: creds.apiKey ? creds.apiKey.slice(-4) : '',
-    saltSet: Boolean(creds.salt),
+    keyHint: key ? key.slice(-4) : '',
+    saltSet: Boolean(store.get('hitpay_salt')),
   };
 }
 
 async function removeHitPayCredentials() {
   store.save({ hitpay_api_key: '', hitpay_salt: '' });
-  // Env vars, if set, still connect HitPay — report the effective state.
-  return { hitpayConnected: hitpayConnected() };
+  return { hitpayConnected: false };
 }
 
 async function startHitPayPayment(body) {
@@ -588,7 +550,7 @@ async function startHitPayPayment(body) {
   const reference = hitpay.newReference();
   let req;
   try {
-    req = await hitpay.createPaymentRequest(hitpayCredentials().apiKey, {
+    req = await hitpay.createPaymentRequest(store.get('hitpay_api_key'), {
       amountCents: quote.totalCents,
       reference,
       redirectUrl: body.redirectUrl,
@@ -633,7 +595,7 @@ async function completeHitPayPayment(body) {
   if (pending.customerId !== customer.id) err('That payment belongs to a different account.', 401);
   let req;
   try {
-    req = await hitpay.getPaymentRequest(hitpayCredentials().apiKey, requestId);
+    req = await hitpay.getPaymentRequest(store.get('hitpay_api_key'), requestId);
   } catch (e) {
     err(`HitPay could not be reached to confirm the payment (${e.message}). Please try again.`);
   }
@@ -688,11 +650,6 @@ function driverLocationUuid(driverId) {
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
-  // select '*' on purpose: the ERP columns (erp_charges, erp_total_cents)
-  // do not exist yet in the live database (ERP SQL not run), so an
-  // explicit select naming them would fail the whole query. With '*'
-  // they simply arrive once the SQL runs, and shapeOrder defaults them
-  // to [] / 0 until then.
   const rows = await sb.get('delivery_orders', {
     select: '*',
     customer_id: `eq.${customer.id}`,
@@ -1134,8 +1091,7 @@ const ACTIONS = {
   setAiAdminReplies,
 };
 
-module.exports = { ACTIONS, createWhatsAppOrder };
+module.exports = { ACTIONS };
 
-// Test-only exports (pure helpers, no I/O): freshness + vehicle labels,
-// HitPay credential precedence (env vars over the store).
-module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, hitpayCredentials, hitpayConnected };
+// Test-only exports (pure helpers, no I/O): freshness + vehicle labels.
+module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS };

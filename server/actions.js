@@ -1,6 +1,7 @@
-// All 20 API actions (SPEC §5) + the HitPay / AI settings endpoints
-// (SPEC §5 items 7 and 12). Every action is POST /api/<camelCaseName> with
-// a JSON body, returning {ok:true, ...} or {ok:false, error:"..."}.
+// All API actions — delivery (SPEC §5), plus the HitPay /
+// AI settings endpoints (SPEC §5 items 7 and 12). Every action is POST
+// /api/<camelCaseName> with a JSON body, returning {ok:true, ...} or
+// {ok:false, error:"..."}.
 const sb = require('./supabase');
 const store = require('./store');
 const auth = require('./auth');
@@ -124,6 +125,23 @@ async function shapeOrder(row, rank, driverLoc) {
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
   const cardFeeCents = isCard && priceCents != null && fareCents != null ? Math.max(0, priceCents - fareCents) : 0;
+  // ERP pass-through (columns added by supabase-schema-delivery-erp.sql).
+  // That SQL has NOT run yet in the live database, and listCustomerOrders
+  // selects '*' so a missing column simply means the row has no such
+  // field — default to [] / 0 and never let it break My Orders. ERP is
+  // on top of fare_cents, 100% to the driver, never part of the fare split.
+  let erpCharges = [];
+  const erpRaw = row.erp_charges;
+  if (Array.isArray(erpRaw)) erpCharges = erpRaw;
+  else if (typeof erpRaw === 'string' && erpRaw) {
+    try {
+      const parsed = JSON.parse(erpRaw);
+      if (Array.isArray(parsed)) erpCharges = parsed;
+    } catch (e) { /* malformed ERP payload: treat as no charges */ }
+  }
+  const erpTotalCents = row.erp_total_cents != null
+    ? Math.max(0, Math.round(Number(row.erp_total_cents) || 0))
+    : erpCharges.reduce((sum, c) => sum + Math.max(0, Math.round(Number((c && c.amount_cents) || 0))), 0);
   return {
     id: row.id,
     sgId: rank,
@@ -145,6 +163,9 @@ async function shapeOrder(row, rank, driverLoc) {
     fareCents,
     cardFeeCents,
     totalCents: priceCents,
+    // ERP pass-through, on top of the fare (see shapeOrder header note).
+    erpCharges,
+    erpTotalCents,
     price: row.price,
     paymentMethod: row.payment_method,
     paymentGateway: row.payment_gateway,
@@ -162,12 +183,6 @@ async function shapeOrder(row, rank, driverLoc) {
     driverPlate: row.driver_plate,
     driverLat: driverLoc ? driverLoc.lat : null,
     driverLng: driverLoc ? driverLoc.lng : null,
-    // ERP pass-through (columns added by supabase-schema-delivery-erp.sql,
-    // NOT run yet as of 2026-12-09). Tolerate them missing: defaults [] / 0
-    // so My Orders never breaks before the SQL runs. ERP is on top of the
-    // fare, 100% to the driver, never part of the fare split.
-    erpCharges: Array.isArray(row.erp_charges) ? row.erp_charges : [],
-    erpTotalCents: row.erp_total_cents != null ? row.erp_total_cents : 0,
     // When the driver's last shared location was recorded (ISO string).
     // The client shows this as "Driver location updated … ago" and dims
     // the map pin once it is stale; null when no location is on file.
@@ -177,12 +192,59 @@ async function shapeOrder(row, rank, driverLoc) {
     distanceKm: row.distance_km,
     estimatedTime: row.estimated_time,
     scheduledAt: row.scheduled_at,
+    itemLengthCm: row.item_length_cm ?? null,
+    itemWidthCm: row.item_width_cm ?? null,
+    itemHeightCm: row.item_height_cm ?? null,
+    itemWeightKg: row.item_weight_kg ?? null,
+    pickupWindowStart: row.pickup_window_start ?? null,
+    pickupWindowEnd: row.pickup_window_end ?? null,
+    deliveryWindowStart: row.delivery_window_start ?? null,
+    deliveryWindowEnd: row.delivery_window_end ?? null,
     acceptedAt: row.accepted_at,
     pickedUpAt: row.picked_up_at,
     deliveredAt: row.delivered_at,
     cancelledBy: row.cancelled_by,
     cancelReason: row.cancel_reason,
     createdAt: row.created_at,
+  };
+}
+
+
+// Optional parcel size / weight / time windows (2026-12-23). Blank = null;
+// old clients and old orders are unaffected. Values are validated here on
+// the server, never trusted from the client.
+function optionalMeasure(value, label, max) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > max) err(`Please enter a valid ${label} (more than 0, up to ${max}).`);
+  return Math.round(n * 100) / 100;
+}
+function optionalWindow(startValue, endValue, label) {
+  const hasStart = !(startValue === undefined || startValue === null || String(startValue).trim() === '');
+  const hasEnd = !(endValue === undefined || endValue === null || String(endValue).trim() === '');
+  if (!hasStart && !hasEnd) return { start: null, end: null };
+  if (!hasStart || !hasEnd) err(`Please choose both ${label} window start and end, or leave both blank.`);
+  const start = new Date(startValue); const end = new Date(endValue);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) err(`Please choose a valid ${label} time window.`);
+  if (end <= start) err(`The ${label} window end must be after its start.`);
+  if (end.getTime() - start.getTime() > 7 * 24 * 60 * 60 * 1000) err(`The ${label} window cannot be longer than 7 days.`);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+function parcelDetails(fields) {
+  const pickupWindow = optionalWindow(fields.pickupWindowStart, fields.pickupWindowEnd, 'pickup');
+  const deliveryWindow = optionalWindow(fields.deliveryWindowStart, fields.deliveryWindowEnd, 'delivery');
+  if (pickupWindow.start && deliveryWindow.end && new Date(deliveryWindow.end) < new Date(pickupWindow.start)) {
+    err('The delivery window cannot end before the pickup window starts.');
+  }
+  return {
+    item_length_cm: optionalMeasure(fields.itemLengthCm, 'item length in cm', 1000),
+    item_width_cm: optionalMeasure(fields.itemWidthCm, 'item width in cm', 1000),
+    item_height_cm: optionalMeasure(fields.itemHeightCm, 'item height in cm', 1000),
+    item_weight_kg: optionalMeasure(fields.itemWeightKg, 'item weight in kg', 10000),
+    pickup_window_start: pickupWindow.start,
+    pickup_window_end: pickupWindow.end,
+    delivery_window_start: deliveryWindow.start,
+    delivery_window_end: deliveryWindow.end,
   };
 }
 
@@ -200,7 +262,8 @@ function buildOrderRow({ customer, fields, quote, payment }) {
   const dLU = (fields.dropoffLevel !== undefined || fields.dropoffUnit !== undefined)
     ? splitLevelUnit({ level: fields.dropoffLevel, unit: fields.dropoffUnit })
     : splitLevelUnit(dropoff);
-  const scheduledAt = fields.scheduleType === 'later' && fields.scheduledAt ? fields.scheduledAt : null;
+  const parcel = parcelDetails(fields);
+  const scheduledAt = fields.scheduleType === 'later' && fields.scheduledAt ? fields.scheduledAt : parcel.pickup_window_start;
   return {
     customer_id: customer.id,
     customer_name: customer.name,
@@ -231,6 +294,9 @@ function buildOrderRow({ customer, fields, quote, payment }) {
     distance_km: quote.distanceKm,
     stops: stops.map((s) => ({ address: s.address, lat: s.lat, lng: s.lng, unit: s.unit || null })),
     item_description: fields.itemType || 'Parcel',
+    // Omit blank optional columns so bookings still work before the
+    // size/weight/window SQL has been run.
+    ...Object.fromEntries(Object.entries(parcel).filter(([, v]) => v !== null)),
     scheduled_at: scheduledAt,
     pickup_at: scheduledAt,
     payment_gateway: payment.gateway || null,
@@ -243,15 +309,49 @@ function buildOrderRow({ customer, fields, quote, payment }) {
 }
 
 async function insertOrderAndRank(row) {
-  const inserted = await sb.post('delivery_orders', row);
+  let inserted;
+  try {
+    inserted = await sb.post('delivery_orders', row);
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    if (/item_(length|width|height|weight)|pickup_window|delivery_window|PGRST204|schema cache/i.test(msg) &&
+        Object.keys(row).some((k) => /item_(length|width|height|weight)|_window_/.test(k))) {
+      err('Size, weight and time-window saving is not set up yet. Please run the delivery size/weight SQL, or clear those optional fields and book again.', 503);
+    }
+    throw e;
+  }
   const created = inserted && inserted[0] ? inserted[0] : await getOrderByUuid(row.id);
   const rankMap = await orderIdRank();
   const rank = rankMap.get(created.id);
   return { order: created, rank };
 }
 
+// HitPay credentials — EFFECTIVE pair, env vars first, store as fallback.
+// Render env vars HITPAY_API_KEY / HITPAY_SALT win over the in-app store
+// values (server/data/store.json lives on the server disk and is wiped on
+// every redeploy, so a key saved only in the store does not survive an
+// update). If either env var is set, the env pair is authoritative and
+// must be complete — a half-set env pair does NOT fall back to the store.
+// With both env vars absent, the store pair is used (both halves must be
+// present). Whitespace is trimmed. Never returns the salt to callers that
+// only need the key; the full pair is server-side only.
+function hitpayCredentials() {
+  const envKey = (process.env.HITPAY_API_KEY || '').trim();
+  const envSalt = (process.env.HITPAY_SALT || '').trim();
+  if (envKey || envSalt) {
+    return envKey && envSalt
+      ? { apiKey: envKey, salt: envSalt, source: 'env' }
+      : { apiKey: '', salt: '', source: 'none' };
+  }
+  const storeKey = String(store.get('hitpay_api_key') || '').trim();
+  const storeSalt = String(store.get('hitpay_salt') || '').trim();
+  if (storeKey && storeSalt) return { apiKey: storeKey, salt: storeSalt, source: 'store' };
+  return { apiKey: '', salt: '', source: 'none' };
+}
+
 function hitpayConnected() {
-  return Boolean(store.get('hitpay_api_key') && store.get('hitpay_salt'));
+  const c = hitpayCredentials();
+  return Boolean(c.apiKey && c.salt);
 }
 
 // ============================ Auth / account ============================
@@ -420,6 +520,7 @@ function validateBookingFields(body) {
   }
   if (body.scheduleType && !['now', 'later'].includes(body.scheduleType)) err('Please choose Pick-up now or Schedule for later.');
   if (body.scheduleType === 'later' && !body.scheduledAt) err('Please choose a scheduled pickup time.');
+  parcelDetails(body); // optional size/weight/windows: validate if given
   return stops;
 }
 
@@ -498,6 +599,42 @@ async function createOrder(body) {
   };
 }
 
+
+// WhatsApp booking: same row builder/quote as app bookings, cash only.
+// Customer matched by phone when an app account exists; otherwise the
+// order carries the WhatsApp sender details with customer_id null.
+async function createWhatsAppOrder(fields) {
+  validateBookingFields({ ...fields, paymentMethod: 'Cash' });
+  const senderPhone = auth.normalizePhone(fields.senderPhone);
+  const local = senderPhone.startsWith('65') && senderPhone.length === 10 ? senderPhone.slice(2) : senderPhone;
+  let customer = null;
+  try {
+    const rows = await sb.get('delivery_customers', {
+      select: 'id,name,phone,email',
+      or: `(phone.eq.${local},phone.eq.65${local},phone.eq.+65${local})`,
+      limit: '1',
+    });
+    customer = rows && rows[0] ? rows[0] : null;
+  } catch (e) { customer = null; }
+  if (!customer) customer = { id: null, name: fields.senderName, phone: local };
+  const quote = fare.computeQuote({
+    pickup: fields.pickup, dropoff: fields.dropoff,
+    vehicle: fields.vehicle, speed: 'regular', paymentMethod: 'Cash',
+  });
+  const row = buildOrderRow({
+    customer,
+    fields: { ...fields, paymentMethod: 'Cash' },
+    quote,
+    payment: { gateway: null, reference: null, status: null, brand: null, last4: null },
+  });
+  const { order, rank } = await insertOrderAndRank(row);
+  return {
+    orderId: order.id, sgId: rank, sgNumber: sgNumber(rank),
+    fareCents: quote.fareCents, totalCents: quote.totalCents,
+    distanceKm: quote.distanceKm, status: 'searching',
+  };
+}
+
 // ============================ HitPay ============================
 
 async function getPaymentGatewayStatus() {
@@ -518,18 +655,19 @@ async function saveHitPayCredentials(body) {
 }
 
 async function getHitPaySettings() {
-  const key = store.get('hitpay_api_key') || '';
+  const creds = hitpayCredentials();
   return {
     hitpayConfigured: hitpayConnected(),
     hitpayConnected: hitpayConnected(),
-    keyHint: key ? key.slice(-4) : '',
-    saltSet: Boolean(store.get('hitpay_salt')),
+    keyHint: creds.apiKey ? creds.apiKey.slice(-4) : '',
+    saltSet: Boolean(creds.salt),
   };
 }
 
 async function removeHitPayCredentials() {
   store.save({ hitpay_api_key: '', hitpay_salt: '' });
-  return { hitpayConnected: false };
+  // Env vars, if set, still connect HitPay — report the effective state.
+  return { hitpayConnected: hitpayConnected() };
 }
 
 async function startHitPayPayment(body) {
@@ -550,7 +688,7 @@ async function startHitPayPayment(body) {
   const reference = hitpay.newReference();
   let req;
   try {
-    req = await hitpay.createPaymentRequest(store.get('hitpay_api_key'), {
+    req = await hitpay.createPaymentRequest(hitpayCredentials().apiKey, {
       amountCents: quote.totalCents,
       reference,
       redirectUrl: body.redirectUrl,
@@ -595,7 +733,7 @@ async function completeHitPayPayment(body) {
   if (pending.customerId !== customer.id) err('That payment belongs to a different account.', 401);
   let req;
   try {
-    req = await hitpay.getPaymentRequest(store.get('hitpay_api_key'), requestId);
+    req = await hitpay.getPaymentRequest(hitpayCredentials().apiKey, requestId);
   } catch (e) {
     err(`HitPay could not be reached to confirm the payment (${e.message}). Please try again.`);
   }
@@ -650,6 +788,11 @@ function driverLocationUuid(driverId) {
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
+  // select '*' on purpose: the ERP columns (erp_charges, erp_total_cents)
+  // do not exist yet in the live database (ERP SQL not run), so an
+  // explicit select naming them would fail the whole query. With '*'
+  // they simply arrive once the SQL runs, and shapeOrder defaults them
+  // to [] / 0 until then.
   const rows = await sb.get('delivery_orders', {
     select: '*',
     customer_id: `eq.${customer.id}`,
@@ -1091,7 +1234,8 @@ const ACTIONS = {
   setAiAdminReplies,
 };
 
-module.exports = { ACTIONS };
+module.exports = { ACTIONS, createWhatsAppOrder };
 
-// Test-only exports (pure helpers, no I/O): freshness + vehicle labels.
-module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS };
+// Test-only exports (pure helpers, no I/O): freshness + vehicle labels,
+// HitPay credential precedence (env vars over the store).
+module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, hitpayCredentials, hitpayConnected };

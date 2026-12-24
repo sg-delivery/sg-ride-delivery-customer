@@ -13,6 +13,7 @@
 import ServiceTiles from './ServiceTiles'
 
 const DELIVERY_VEHICLES = [
+  'E-bike',
   'Courier',
   'Car',
   'MPV',

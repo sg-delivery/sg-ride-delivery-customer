@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const fare = require('./fare');
 
 const VEHICLE_CHOICES = [
+  ['ebike', 'E-bike (small parcel only)'],
   ['courier', 'Courier (small parcel)'],
   ['car', 'Car'],
   ['mpv', 'MPV'],
@@ -32,7 +33,7 @@ function money(cents) {
   return `S$${(cents / 100).toFixed(2)}`;
 }
 
-// Accept "1".."10", a vehicle label/key, or loose words ("van", "lorry 10").
+// Accept "1".."11", a vehicle label/key, or loose words ("van", "lorry 10").
 function parseVehicle(text) {
   const t = String(text || '').trim().toLowerCase();
   if (!t) return null;
@@ -47,6 +48,7 @@ function parseVehicle(text) {
   }
   if (/van/.test(t)) return /2\.?4/.test(t) ? 'van_2_4m' : 'van_1_7m';
   if (/mpv/.test(t)) return 'mpv';
+  if (/e-?bike|electric bike|pab/.test(t)) return 'ebike';
   if (/courier|motor|bike/.test(t)) return 'courier';
   if (/\bcar\b/.test(t)) return 'car';
   const key = fare.normalizeVehicle(t);

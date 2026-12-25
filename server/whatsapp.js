@@ -75,7 +75,7 @@ function parseTemplate(text) {
   const lines = String(text || '').split(/\r?\n/);
   let matched = 0;
   for (const line of lines) {
-    const m = line.match(/^\s*(pick\s?-?up|from|drop\s?-?off|to|vehicle|sender|recipient|receiver|item|goods)\s*[:\-]\s*(.+)$/i);
+    const m = line.match(/^\s*(pick\s?-?up|from|drop\s?-?off|to|vehicle|sender|recipient|receiver|item|goods|promo|promotion|code)\s*[:\-]\s*(.+)$/i);
     if (!m) continue;
     const label = m[1].toLowerCase().replace(/[\s-]/g, '');
     const value = m[2].trim();
@@ -85,6 +85,7 @@ function parseTemplate(text) {
     else if (label === 'dropoff' || label === 'to') out.dropoffText = value;
     else if (label === 'vehicle') out.vehicle = parseVehicle(value) || undefined;
     else if (label === 'item' || label === 'goods') out.item = value;
+    else if (label === 'promo' || label === 'promotion' || label === 'code') out.promoCode = value;
     else {
       const phone = parsePhone(value);
       const name = value.replace(/\+?65[\s-]?\d{4}[\s-]?\d{4}|\b[3689]\d{7}\b/g, '').replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -125,7 +126,7 @@ function createWhatsAppBot(deps = {}) {
   function quoteFor(data) {
     return fare.computeQuote({
       pickup: data.pickup, dropoff: data.dropoff,
-      vehicle: data.vehicle, speed: 'regular', paymentMethod: 'Cash',
+      vehicle: data.vehicle, speed: 'regular', paymentMethod: 'Cash', promoCode: data.promoCode || '',
     });
   }
 
@@ -139,6 +140,10 @@ function createWhatsAppBot(deps = {}) {
       `Recipient: ${data.recipientName} (${data.recipientPhone})`,
       `Item: ${data.item || 'Parcel'}`,
       `Distance: ${quote.distanceKm} km${quote.estimated ? ' (estimated)' : ''}`,
+      ...(quote.discountCents > 0 ? [
+        `Delivery fare: ${money(quote.fareCents)}`,
+        `NEWYEAR15 -15%: -${money(quote.discountCents)}`,
+      ] : []),
       `Price: ${money(quote.totalCents)} cash on delivery`,
       '',
       'Reply YES to confirm booking, or NO to cancel.',
@@ -155,6 +160,7 @@ function createWhatsAppBot(deps = {}) {
     if (!data.recipientName) return 'recipientName';
     if (!data.recipientPhone) return 'recipientPhone';
     if (!data.item) return 'item';
+    if (data.promoCode === undefined) return 'promoCode';
     return 'confirm';
   }
 
@@ -168,6 +174,7 @@ function createWhatsAppBot(deps = {}) {
       case 'recipientName': return 'Recipient name?';
       case 'recipientPhone': return 'Recipient phone number?';
       case 'item': return 'What item are we delivering? (e.g. documents, parcel, furniture)';
+      case 'promoCode': return 'Promotion code? Reply NEWYEAR15 for 15% off (28 Dec-1 Jan), or SKIP.';
       default: return '';
     }
   }
@@ -258,6 +265,16 @@ function createWhatsAppBot(deps = {}) {
       case 'item':
         data.item = t || 'Parcel';
         break;
+      case 'promoCode': {
+        if (/^skip|none$/i.test(t)) { data.promoCode = ''; break; }
+        const info = fare.promoInfo(t);
+        if (!info.valid) {
+          await send(waId, `${info.message}\nReply the correct code, or SKIP to book without discount.`);
+          return;
+        }
+        data.promoCode = info.code;
+        break;
+      }
       case 'confirm': {
         if (/^(yes|y|confirm|ok)$/.test(lower)) {
           try {
@@ -265,7 +282,7 @@ function createWhatsAppBot(deps = {}) {
               pickup: data.pickup, dropoff: data.dropoff, vehicle: data.vehicle,
               senderName: data.senderName, senderPhone: data.senderPhone,
               recipientName: data.recipientName, recipientPhone: data.recipientPhone,
-              itemType: data.item || 'Parcel', waId,
+              itemType: data.item || 'Parcel', promoCode: data.promoCode || '', waId,
             });
             sessions.delete(waId);
             await send(waId, `✅ Booking confirmed! Order ${result.sgNumber}\n${data.pickup.address} → ${data.dropoff.address}\nPrice: ${money(result.totalCents)} cash on delivery.\nA driver will be assigned soon. Thank you!`);
@@ -294,6 +311,7 @@ function createWhatsAppBot(deps = {}) {
     if (tpl.recipientName) data.recipientName = tpl.recipientName;
     if (tpl.recipientPhone) data.recipientPhone = tpl.recipientPhone;
     if (tpl.item) data.item = tpl.item;
+    if (tpl.promoCode !== undefined) data.promoCode = tpl.promoCode;
   }
 
   // Meta webhook payload -> handle each inbound message once.

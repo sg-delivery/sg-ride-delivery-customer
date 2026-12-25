@@ -383,6 +383,12 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                   <span className="text-gray-500">Delivery fare</span>
                   <span>{fmtCents(o.fareCents)}</span>
                 </div>
+                {(o.discountCents || 0) > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>NEWYEAR15 (-15%)</span>
+                    <span>-{fmtCents(o.discountCents)}</span>
+                  </div>
+                )}
                 {o.paymentMethod === 'Card' && o.cardFeeCents > 0 && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Card payment fee</span>
@@ -421,13 +427,13 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                     {o.paymentMethod === 'Card'
                       ? o.price !== null && o.price !== undefined
                         ? fmtDollars(o.price)
-                        : fmtCents(o.fareCents + (o.cardFeeCents || 0))
-                      : fmtCents(o.fareCents + (o.erpTotalCents || 0))}
+                        : fmtCents((o.discountedFareCents ?? o.fareCents) + (o.cardFeeCents || 0))
+                      : fmtCents((o.discountedFareCents ?? o.fareCents) + (o.erpTotalCents || 0))}
                   </span>
                 </div>
                 {(o.erpTotalCents || 0) > 0 && o.paymentMethod !== 'Card' && (
                   <div className="text-xs text-gray-600 pt-1">
-                    Pay {fmtCents(o.fareCents + o.erpTotalCents)} in cash on delivery (fare{' '}
+                    Pay {fmtCents((o.discountedFareCents ?? o.fareCents) + o.erpTotalCents)} in cash on delivery (fare{' '}
                     {fmtCents(o.fareCents)} + ERP {fmtCents(o.erpTotalCents)}).
                   </div>
                 )}
@@ -594,6 +600,12 @@ function TrackingView({ order: o, onClose }) {
           <span className="text-gray-500">Delivery fare</span>
           <span>{fmtCents(o.fareCents)}</span>
         </div>
+        {(o.discountCents || 0) > 0 && (
+          <div className="flex justify-between text-green-700">
+            <span>NEWYEAR15 (-15%)</span>
+            <span>-{fmtCents(o.discountCents)}</span>
+          </div>
+        )}
         {erpTotal > 0 && (
           <div className="flex justify-between">
             <span className="text-gray-500">ERP</span>
@@ -608,7 +620,7 @@ function TrackingView({ order: o, onClose }) {
             {o.paymentMethod === 'Card'
               ? o.price !== null && o.price !== undefined
                 ? fmtDollars(o.price)
-                : fmtCents(o.fareCents + (o.cardFeeCents || 0))
+                : fmtCents((o.discountedFareCents ?? o.fareCents) + (o.cardFeeCents || 0))
               : fmtCents(o.fareCents + erpTotal)}
           </span>
         </div>

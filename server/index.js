@@ -45,6 +45,8 @@ if (fs.existsSync(path.join(DIST, 'index.html'))) {
   ));
 }
 
+autoCancel.startAutoCancelInterval(autoCancelAdapter);
+
 app.listen(PORT, async () => {
   console.log(`[server] listening on port ${PORT}`);
   const key = sb.getKey();

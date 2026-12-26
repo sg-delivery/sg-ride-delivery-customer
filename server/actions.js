@@ -1373,7 +1373,7 @@ const ACTIONS = {
   setAiAdminReplies,
 };
 
-module.exports = { ACTIONS, createWhatsAppOrder };
+module.exports = { ACTIONS, createWhatsAppOrder, autoCancelAdapter };
 
 // Test-only exports (pure helpers, no I/O): freshness + vehicle labels,
 // HitPay credential precedence (env vars over the store).

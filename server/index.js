@@ -5,7 +5,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const { ACTIONS, _test } = require('./actions');
+const { ACTIONS, _test, autoCancelAdapter } = require('./actions');
+const autoCancel = require('./auto-cancel');
 const sb = require('./supabase');
 const { registerWhatsAppRoutes } = require('./whatsapp');
 

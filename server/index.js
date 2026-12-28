@@ -11,6 +11,9 @@ const sb = require('./supabase');
 const { registerWhatsAppRoutes } = require('./whatsapp');
 
 const app = express();
+// Render sits behind one proxy hop; trust it so req.ip is the real
+// client IP (used only as a hash for password-reset rate limiting).
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
@@ -22,7 +25,7 @@ app.post('/api/:action', async (req, res) => {
   const action = ACTIONS[req.params.action];
   if (!action) return res.status(400).json({ ok: false, error: `Unknown action: ${req.params.action}` });
   try {
-    const data = await action(req.body || {});
+    const data = await action(req.body || {}, { ip: req.ip });
     res.json({ ok: true, ...(data || {}) });
   } catch (e) {
     // Surface the real cause; never the old misleading key message.
@@ -30,6 +33,15 @@ app.post('/api/:action', async (req, res) => {
     console.error(`[api:${req.params.action}]`, e.message);
     res.status(status).json({ ok: false, error: e.message || 'Something went wrong. Please try again.' });
   }
+});
+
+// Password-reset links land on /reset-password?token=... — keep the
+// token out of referrers and caches; the client strips it from the
+// address bar as soon as it reads it.
+app.get('/reset-password', (req, res, next) => {
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('Cache-Control', 'no-store');
+  next();
 });
 
 // Serve the built client (built by the client subagent into client/dist).

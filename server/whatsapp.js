@@ -142,7 +142,7 @@ function createWhatsAppBot(deps = {}) {
       `Distance: ${quote.distanceKm} km${quote.estimated ? ' (estimated)' : ''}`,
       ...(quote.discountCents > 0 ? [
         `Delivery fare: ${money(quote.fareCents)}`,
-        `NEWYEAR15 -15%: -${money(quote.discountCents)}`,
+        `${quote.promoCode || 'SG15'} -15%: -${money(quote.discountCents)}`,
       ] : []),
       `Price: ${money(quote.totalCents)} cash on delivery`,
       '',
@@ -174,7 +174,7 @@ function createWhatsAppBot(deps = {}) {
       case 'recipientName': return 'Recipient name?';
       case 'recipientPhone': return 'Recipient phone number?';
       case 'item': return 'What item are we delivering? (e.g. documents, parcel, furniture)';
-      case 'promoCode': return 'Promotion code? Reply NEWYEAR15 for 15% off (28 Dec-1 Jan), or SKIP.';
+      case 'promoCode': return 'Promotion code? Reply SG15 for 15% off (1-31 Jan), NEWYEAR15 (28 Dec-1 Jan), or SKIP.';
       default: return '';
     }
   }
